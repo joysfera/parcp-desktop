@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
@@ -93,13 +94,20 @@ func (s *AppState) doConnect(index int) {
 	s.conn.Features = features
 	log.Printf("exchange features OK: 0x%08x (longlong=%v)", features, protocol.HasLongLong(features))
 
-	params := protocol.DefaultParameters()
-	params.BlockSizeKB = s.cfg.Transfer.BlockSizeKB
-	params.Checksum = s.cfg.Transfer.Checksum
-	params.KeepTimestamp = s.cfg.Transfer.KeepTimestamp
-	params.KeepAttribs = s.cfg.Transfer.KeepAttribs
+	params := s.transferParams()
+	// ensure block/checksum/keep come from cfg even if transferParams had defaults
+	if s.cfg.Transfer.BlockSizeKB != 0 {
+		params.BlockSizeKB = s.cfg.Transfer.BlockSizeKB
+	}
+	if params.OverOlder == 0 {
+		params.OverOlder = 'R'
+	}
+	if params.OverNewer == 0 {
+		params.OverNewer = 'A'
+	}
+	params.SendSubdir = true   // C default _send_subdir=TRUE; required so server recurses into dirs on M_DEL (remote folder delete)
 
-	log.Printf("sending parameters (blockSize=%dKB checksum=%v)", params.BlockSizeKB, params.Checksum)
+	log.Printf("sending parameters (blockSize=%dKB checksum=%v over=%c/%c subdir=%v)", params.BlockSizeKB, params.Checksum, params.OverOlder, params.OverNewer, params.SendSubdir)
 	if err := protocol.SendParameters(s.conn, params); err != nil {
 		log.Printf("send params: %v", err)
 	}
@@ -145,6 +153,30 @@ func (s *AppState) copyActiveToOther() {
 		return
 	}
 
+	if s.cfg.Confirm.Copy {
+		var total int64
+		cnt := 0
+		for _, e := range entries {
+			if e.Name != ".." {
+				total += e.Size
+				cnt++
+			}
+		}
+		msg := fmt.Sprintf("Copy %d items?", cnt)
+		if total > 0 {
+			msg = fmt.Sprintf("Copy %d items? (total size %s)", cnt, formatSize(total))
+		}
+		dialog.ShowConfirm("Copy", msg, func(ok bool) {
+			if ok {
+				s.doCopyEntries(active, entries)
+			}
+		}, s.w)
+		return
+	}
+	s.doCopyEntries(active, entries)
+}
+
+func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry) {
 	srcIsRemote := active.remote
 	params := s.transferParams()
 
@@ -152,7 +184,7 @@ func (s *AppState) copyActiveToOther() {
 		if e.IsDir {
 			if srcIsRemote {
 				destDir := s.left.CurrentPath()
-				s.downloadDir(destDir, e.Name, params)
+				s.downloadDir(destDir, e.Name, params, false)
 			} else {
 				src := filepath.Join(active.CurrentPath(), e.Name)
 				s.uploadDir(src, e.Name, params)
@@ -161,26 +193,102 @@ func (s *AppState) copyActiveToOther() {
 		}
 		if srcIsRemote {
 			destDir := s.left.CurrentPath()
-			s.downloadTo(destDir, e.Name, params)
+			s.downloadTo(destDir, e.Name, params, false)
 		} else {
 			s.uploadFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params)
 		}
 	}
+	s.refresh()
 }
 
-func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) {
+func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) (bool, error) {
 	if s.conn == nil {
-		return
+		return false, nil
 	}
 	dlg := NewTransferDialog(s.w, remoteName, func() {})
 	dlg.Show()
-	if err := s.conn.SendFile(localPath, remoteName, params, dlg.Update); err != nil {
-		dlg.Hide()
-		dialog.ShowError(fmt.Errorf("upload %s failed: %w", remoteName, err), s.w)
+	transferred, err := s.conn.SendFile(localPath, remoteName, params, dlg.Update)
+	dlg.Hide()
+	if err != nil {
+		return false, err
+	}
+	s.refreshPanel(1)
+	return transferred, nil
+}
+
+func (s *AppState) moveActiveToOther() {
+	active := s.activePanel()
+	if s.conn == nil && active.remote {
+		dialog.ShowInformation("No Connection", "Not connected to a server.", s.w)
 		return
 	}
-	dlg.Hide()
-	s.refreshPanel(1)
+	entries := active.SelectedEntries()
+	if len(entries) == 0 {
+		if cur := active.CursorEntry(); cur != nil && cur.Name != ".." {
+			entries = append(entries, *cur)
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+
+	if s.cfg.Confirm.Move {
+		var total int64
+		cnt := 0
+		for _, e := range entries {
+			if e.Name != ".." {
+				total += e.Size
+				cnt++
+			}
+		}
+		msg := fmt.Sprintf("Move %d items?", cnt)
+		if total > 0 {
+			msg = fmt.Sprintf("Move %d items? (total size %s)", cnt, formatSize(total))
+		}
+		dialog.ShowConfirm("Move", msg, func(ok bool) {
+			if ok {
+				s.doMoveEntries(active, entries)
+			}
+		}, s.w)
+		return
+	}
+	s.doMoveEntries(active, entries)
+}
+
+func (s *AppState) doMoveEntries(active *FilePanel, entries []protocol.DirEntry) {
+	srcIsRemote := active.remote
+	params := s.transferParams()
+
+	for _, e := range entries {
+		if e.IsDir {
+			if srcIsRemote {
+				destDir := s.left.CurrentPath()
+				s.downloadDir(destDir, e.Name, params, true)
+			} else {
+				src := filepath.Join(active.CurrentPath(), e.Name)
+				if _, err := s.uploadDir(src, e.Name, params); err == nil {
+					// delete local source dir only if empty (skipped children left it non-empty; matches C rmdir-after-recurse)
+					_ = os.Remove(src)
+				}
+			}
+			s.refresh()
+			continue
+		}
+		transferred := false
+		var err error
+		if srcIsRemote {
+			destDir := s.left.CurrentPath()
+			s.downloadTo(destDir, e.Name, params, true)
+			transferred = true // server-side delete happened via M_GETDEL
+		} else {
+			transferred, err = s.uploadFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params)
+			if err == nil && transferred {
+				_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
+			}
+		}
+		_ = err
+	}
+	s.refresh()
 }
 
 func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
@@ -194,58 +302,91 @@ func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
 				return
 			}
 			localDir = uri.Path()
-			s.doDownload(name, localDir, params)
+			s.doDownload(name, localDir, params, false)
 		}, s.w)
 		dlg.Show()
 		return
 	}
-	s.doDownload(name, localDir, params)
+	s.doDownload(name, localDir, params, false)
 }
 
 // downloadTo downloads a remote file directly into the given localDir.
 // Used for two-panel copy (F5) so we take the destination from the other panel's CWD
 // without showing any file/folder picker dialogs.
-func (s *AppState) downloadTo(localDir, name string, params *protocol.Parameters) {
+func (s *AppState) downloadTo(localDir, name string, params *protocol.Parameters, move bool) {
 	if s.conn == nil {
 		return
 	}
-	s.doDownload(name, localDir, params)
+	s.doDownload(name, localDir, params, move)
 }
 
-func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Parameters) {
+func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Parameters) (bool, error) {
 	if s.conn == nil {
-		return
+		return false, nil
 	}
 	dlg := NewTransferDialog(s.w, remoteName+"/", func() {})
 	dlg.Show()
-	if err := s.conn.SendDir(localPath, remoteName, params, dlg.Update); err != nil {
-		dlg.Hide()
-		dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", remoteName, err), s.w)
-		return
-	}
+	transferred, err := s.conn.SendDir(localPath, remoteName, params, dlg.Update)
 	dlg.Hide()
+	if err != nil {
+		return false, err
+	}
 	s.refreshPanel(1)
+	return transferred, nil
 }
 
-func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameters) {
+func (s *AppState) mkdirInActive() {
+	active := s.activePanel()
+	e := widget.NewEntry()
+	e.SetPlaceHolder("name")
+	content := container.NewVBox(widget.NewLabel("New directory name"), e)
+	dlg := dialog.NewCustomConfirm("MkDir", "Create", "Cancel", content, func(ok bool) {
+		if !ok {
+			return
+		}
+		name := e.Text
+		if name == "" {
+			return
+		}
+		if active.remote && s.conn != nil {
+			_ = s.conn.MkDir(name)
+		} else {
+			_ = os.Mkdir(filepath.Join(active.CurrentPath(), name), 0755)
+		}
+		s.refreshPanel(s.active)
+		// try to position cursor on the new name (best effort)
+		for i, en := range active.displayed {
+			if en.Name == name {
+				active.cursor = i
+				active.updateRows()
+				break
+			}
+		}
+	}, s.w)
+	dlg.Show()
+}
+
+func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameters, move bool) {
 	if s.conn == nil {
 		return
 	}
 	dlg := NewTransferDialog(s.w, name+"/", func() {})
 	dlg.Show()
-	if err := s.conn.ReceiveDir(localDir, name, params, dlg.Update); err != nil {
+	if err := s.conn.ReceiveDir(localDir, name, params, move, dlg.Update); err != nil {
 		dlg.Hide()
 		dialog.ShowError(fmt.Errorf("download dir %s failed: %w", name, err), s.w)
 		return
 	}
 	dlg.Hide()
 	s.refreshPanel(0)
+	// if move and src remote, the server side already deleted via M_GETDEL
+	_ = move
 }
 
-func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters) {
+func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters, move bool) {
 	dlg := NewTransferDialog(s.w, name, func() {})
 	dlg.Show()
-	if err := s.conn.ReceiveFile(localDir, name, params, dlg.Update); err != nil {
+	if err := s.conn.ReceiveFile(localDir, name, params, move, dlg.Update); err != nil {
 		dlg.Hide()
 		dialog.ShowError(fmt.Errorf("download %s failed: %w", name, err), s.w)
 		return
@@ -286,25 +427,44 @@ func (s *AppState) deleteSelected() {
 		names = append(names, e.Name)
 	}
 
-	confirm := fmt.Sprintf("Delete %d file(s)?", len(names))
-	dialog.ShowConfirm("Confirm Delete", confirm, func(ok bool) {
-		if !ok {
-			return
-		}
-		delRemote := active.remote
-		if delRemote && s.conn != nil {
-			n, err := s.conn.DeleteFiles(names, false)
-			if err != nil {
-				dialog.ShowError(fmt.Errorf("delete failed: %w", err), s.w)
+	confirmMsg := fmt.Sprintf("Delete %d file(s)?", len(names))
+	if s.cfg.Confirm.Delete {
+		dialog.ShowConfirm("Confirm Delete", confirmMsg, func(ok bool) {
+			if ok {
+				s.doDeleteSelected(active, names)
 			}
-			_ = n
-		} else {
-			for _, name := range names {
-				os.Remove(filepath.Join(active.CurrentPath(), name))
+		}, s.w)
+		return
+	}
+	s.doDeleteSelected(active, names)
+}
+
+func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
+	delRemote := active.remote
+	if delRemote && s.conn != nil {
+		// Ensure server has _send_subdir=TRUE before M_DEL of a directory.
+		// Matches C: B_SUBDIR in parameters makes server recurse into dirs
+		// on PROCESS_DELETE (see process_files_rec in parcp.c).
+		p := s.transferParams()
+		p.SendSubdir = true
+		_ = protocol.SendParameters(s.conn, p)
+
+		n, err := s.conn.DeleteFiles(names, false)
+		if err != nil {
+			dialog.ShowError(fmt.Errorf("delete failed: %w", err), s.w)
+		}
+		_ = n
+	} else {
+		for _, name := range names {
+			p := filepath.Join(active.CurrentPath(), name)
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+				_ = os.RemoveAll(p)
+			} else {
+				_ = os.Remove(p)
 			}
 		}
-		s.refreshPanel(s.active)
-	}, s.w)
+	}
+	s.refreshPanel(s.active)
 }
 
 func (s *AppState) refresh() {
@@ -323,11 +483,12 @@ func (s *AppState) remoteListDir(path string) {
 	if !ok {
 		return
 	}
-	entries, err := s.conn.ListDir(newPath)
+	entries, summary, err := s.conn.ListDir(newPath)
 	if err != nil {
 		return
 	}
 	s.right.SetEntries(newPath, entries)
+	s.right.SetRemoteSummary(summary)
 }
 
 func (s *AppState) setActivePanel(idx int) {
@@ -351,11 +512,22 @@ func (s *AppState) activePanel() *FilePanel {
 }
 
 func (s *AppState) transferParams() *protocol.Parameters {
+	overOlder := s.cfg.Transfer.OverOlder
+	overNewer := s.cfg.Transfer.OverNewer
+	if overOlder == 0 {
+		overOlder = 'R'
+	}
+	if overNewer == 0 {
+		overNewer = 'A'
+	}
 	return &protocol.Parameters{
 		Checksum:      s.cfg.Transfer.Checksum,
 		KeepTimestamp: s.cfg.Transfer.KeepTimestamp,
 		KeepAttribs:   s.cfg.Transfer.KeepAttribs,
 		BlockSizeKB:   s.cfg.Transfer.BlockSizeKB,
+		OverOlder:     overOlder,
+		OverNewer:     overNewer,
+		SendSubdir:    true,  // match C default _send_subdir=TRUE (global.c), required for remote dir delete recursion on server
 	}
 }
 

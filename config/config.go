@@ -11,6 +11,7 @@ type Config struct {
 	Connection ConnectionConfig `toml:"connection"`
 	Download   DownloadConfig   `toml:"download"`
 	Transfer   TransferConfig   `toml:"transfer"`
+	Confirm    ConfirmConfig    `toml:"confirm"`
 	UI         UIConfig         `toml:"ui"`
 }
 
@@ -29,6 +30,14 @@ type TransferConfig struct {
 	Checksum      bool   `toml:"checksum"`
 	KeepTimestamp bool   `toml:"keep_timestamp"`
 	KeepAttribs   bool   `toml:"keep_attribs"`
+	OverOlder     byte   `toml:"over_older"`
+	OverNewer     byte   `toml:"over_newer"`
+}
+
+type ConfirmConfig struct {
+	Copy   bool `toml:"copy"`
+	Move   bool `toml:"move"`
+	Delete bool `toml:"delete"`
 }
 
 type UIConfig struct {
@@ -51,6 +60,13 @@ func Default() *Config {
 			Checksum:      true,
 			KeepTimestamp: false,
 			KeepAttribs:   false,
+			OverOlder:     'R',
+			OverNewer:     'A',
+		},
+		Confirm: ConfirmConfig{
+			Copy:   true,
+			Move:   true,
+			Delete: true,
 		},
 		UI: UIConfig{
 			ShowHidden: false,

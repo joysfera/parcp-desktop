@@ -201,6 +201,7 @@ type FilePanel struct {
 	showDate  bool
 	remote     bool
 	showCursor bool
+	remoteSummary string
 
 	onEnterDir       func(string)
 	onOpenFile       func(string)
@@ -402,6 +403,11 @@ func (p *FilePanel) SetEntries(path string, entries []protocol.DirEntry) {
 	p.entries = entries
 	p.sortEntries()
 	p.buildRows()
+	p.updateFooter()
+}
+
+func (p *FilePanel) SetRemoteSummary(s string) {
+	p.remoteSummary = s
 	p.updateFooter()
 }
 
@@ -614,6 +620,15 @@ func (p *FilePanel) updateFooter() {
 	}
 	if selTotal, selCnt := p.selectedSummary(); selCnt > 0 {
 		p.footerLabel.SetText(fmt.Sprintf("%s in %d selected files", formatSize(selTotal), selCnt))
+		return
+	}
+	if p.remote && p.remoteSummary != "" {
+		s := strings.TrimRight(p.remoteSummary, "\n")
+		i := len(s) - 1
+		if i < 0 {
+			i = 0
+		}
+		p.footerLabel.SetText(s)
 		return
 	}
 	// nothing selected: "XX kB in Y files, Z MB free"

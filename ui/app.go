@@ -126,6 +126,8 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 	)
 	transferMenu := fyne.NewMenu("Transfer",
 		fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther),
+		fyne.NewMenuItem("Move to other panel\tF6", s.moveActiveToOther),
+		fyne.NewMenuItem("Make directory\tF7", s.mkdirInActive),
 		fyne.NewMenuItem("Delete\tF8", s.deleteSelected),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Select All\tCtrl+A", func() { s.activePanel().SelectAll() }),
@@ -196,11 +198,12 @@ func (s *AppState) refreshPanel(idx int) {
 		}
 		panel.SetEntries(panel.CurrentPath(), entries)
 	} else if s.conn != nil {
-		entries, err := s.conn.ListDir(panel.CurrentPath())
+		entries, summary, err := s.conn.ListDir(panel.CurrentPath())
 		if err != nil {
 			return
 		}
 		panel.SetEntries(panel.CurrentPath(), entries)
+		panel.SetRemoteSummary(summary)
 	}
 }
 
@@ -208,6 +211,12 @@ func (s *AppState) registerShortcuts() {
 	canv := s.w.Canvas()
 	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF5}, func(shortcut fyne.Shortcut) {
 		s.copyActiveToOther()
+	})
+	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF6}, func(shortcut fyne.Shortcut) {
+		s.moveActiveToOther()
+	})
+	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF7}, func(shortcut fyne.Shortcut) {
+		s.mkdirInActive()
 	})
 	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF8}, func(shortcut fyne.Shortcut) {
 		s.deleteSelected()

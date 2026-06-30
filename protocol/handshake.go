@@ -72,6 +72,7 @@ func DefaultParameters() *Parameters {
 		FileBuffers:   1,
 		OverOlder:     'S',
 		OverNewer:     'R',
+		SendSubdir:    true,
 	}
 }
 
