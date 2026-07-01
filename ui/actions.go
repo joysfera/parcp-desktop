@@ -584,13 +584,19 @@ func (s *AppState) transferParams() *protocol.Parameters {
 		overNewer = 'A'
 	}
 	return &protocol.Parameters{
-		Checksum:      s.cfg.Transfer.Checksum,
+		CaseSensitive: s.cfg.Transfer.CaseSensitive,
+		ShowHidden:    s.cfg.UI.ShowHidden,
+		SendSubdir:    true,
 		KeepTimestamp: s.cfg.Transfer.KeepTimestamp,
+		Checksum:      s.cfg.Transfer.Checksum,
 		KeepAttribs:   s.cfg.Transfer.KeepAttribs,
+		ArchiveMode:   s.cfg.Transfer.ArchiveMode,
+		PreserveCase:  s.cfg.UI.PreserveCase,
+		CheckInfo:     s.cfg.Transfer.CheckInfo,
+		DirbufLines:   s.cfg.Transfer.DirbufLines,
 		BlockSizeKB:   s.cfg.Transfer.BlockSizeKB,
 		OverOlder:     overOlder,
 		OverNewer:     overNewer,
-		SendSubdir:    true,  // match C default _send_subdir=TRUE (global.c), required for remote dir delete recursion on server
 	}
 }
 

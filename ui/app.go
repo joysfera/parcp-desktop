@@ -129,6 +129,8 @@ func (s *AppState) KeyboardSink() fyne.Focusable {
 
 func MakeMenu(s *AppState) *fyne.MainMenu {
 	fileMenu := fyne.NewMenu("File",
+		fyne.NewMenuItem("Properties...", s.showPropertiesDialog),
+		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Connect USB...", s.showConnectDialog),
 		fyne.NewMenuItem("Disconnect", s.disconnect),
 		fyne.NewMenuItemSeparator(),
@@ -162,6 +164,7 @@ func (s *AppState) Content() fyne.CanvasObject {
 		widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther),
 		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
 		widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), s.refresh),
+		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showPropertiesDialog),
 
 		widget.NewLabel(s.connInfo),
 	)

@@ -13,6 +13,7 @@ type Config struct {
 	Transfer   TransferConfig   `toml:"transfer"`
 	Confirm    ConfirmConfig    `toml:"confirm"`
 	UI         UIConfig         `toml:"ui"`
+	External   ExternalConfig   `toml:"external"`
 }
 
 type ConnectionConfig struct {
@@ -27,11 +28,21 @@ type DownloadConfig struct {
 
 type TransferConfig struct {
 	BlockSizeKB   uint32 `toml:"block_size_kb"`
+	DirbufLines   uint16 `toml:"dirbuf_lines"`
 	Checksum      bool   `toml:"checksum"`
 	KeepTimestamp bool   `toml:"keep_timestamp"`
 	KeepAttribs   bool   `toml:"keep_attribs"`
+	CaseSensitive bool   `toml:"case_sensitive"`
+	ArchiveMode   bool   `toml:"archive_mode"`
+	CheckInfo     bool   `toml:"check_info"`
 	OverOlder     byte   `toml:"over_older"`
 	OverNewer     byte   `toml:"over_newer"`
+}
+
+type ExternalConfig struct {
+	ViewerPath string `toml:"viewer_path"`
+	EditorPath string `toml:"editor_path"`
+	TempPath   string `toml:"temp_path"`
 }
 
 type ConfirmConfig struct {
@@ -41,9 +52,12 @@ type ConfirmConfig struct {
 }
 
 type UIConfig struct {
-	ShowHidden bool `toml:"show_hidden"`
-	ShowSize   bool `toml:"show_size"`
-	ShowDate   bool `toml:"show_date"`
+	ShowHidden   bool   `toml:"show_hidden"`
+	ShowSize     bool   `toml:"show_size"`
+	ShowDate     bool   `toml:"show_date"`
+	PreserveCase bool   `toml:"preserve_case"`
+	SortMode     string `toml:"sort_mode"`
+	SortReverse  bool   `toml:"sort_reverse"`
 }
 
 func Default() *Config {
@@ -57,9 +71,13 @@ func Default() *Config {
 		},
 		Transfer: TransferConfig{
 			BlockSizeKB:   16,
+			DirbufLines:   256,
 			Checksum:      true,
 			KeepTimestamp: false,
 			KeepAttribs:   false,
+			CaseSensitive: false,
+			ArchiveMode:   false,
+			CheckInfo:     false,
 			OverOlder:     'R',
 			OverNewer:     'A',
 		},
@@ -69,10 +87,14 @@ func Default() *Config {
 			Delete: true,
 		},
 		UI: UIConfig{
-			ShowHidden: false,
-			ShowSize:   true,
-			ShowDate:   true,
+			ShowHidden:   false,
+			ShowSize:     true,
+			ShowDate:     true,
+			PreserveCase: true,
+			SortMode:     "name",
+			SortReverse:  false,
 		},
+		External: ExternalConfig{},
 	}
 }
 
