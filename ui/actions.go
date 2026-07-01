@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -178,42 +179,74 @@ func (s *AppState) copyActiveToOther() {
 
 func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry) {
 	srcIsRemote := active.remote
+	if srcIsRemote && s.conn == nil {
+		return
+	}
 	params := s.transferParams()
 
-	for _, e := range entries {
-		if e.IsDir {
-			if srcIsRemote {
-				destDir := s.left.CurrentPath()
-				s.downloadDir(destDir, e.Name, params, false)
-			} else {
-				src := filepath.Join(active.CurrentPath(), e.Name)
-				s.uploadDir(src, e.Name, params)
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, "Copying...", cancel)
+	dlg.Show()
+	s.conn.Ctx = ctx
+
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+			s.refresh()
+		}()
+
+		for _, e := range entries {
+			if ctx.Err() != nil {
+				return
 			}
-			continue
+			if e.IsDir {
+				if srcIsRemote {
+					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, false, dlg.Update); err != nil {
+						dialog.ShowError(fmt.Errorf("download dir %s failed: %w", e.Name, err), s.w)
+						return
+					}
+				} else {
+					if _, err := s.conn.SendDir(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, dlg.Update); err != nil {
+						dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", e.Name, err), s.w)
+						return
+					}
+				}
+				continue
+			}
+			if srcIsRemote {
+				if err := s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, false, dlg.Update); err != nil {
+					dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
+					return
+				}
+			} else {
+				if _, err := s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, dlg.Update); err != nil {
+					dialog.ShowError(fmt.Errorf("upload %s failed: %w", e.Name, err), s.w)
+					return
+				}
+			}
 		}
-		if srcIsRemote {
-			destDir := s.left.CurrentPath()
-			s.downloadTo(destDir, e.Name, params, false)
-		} else {
-			s.uploadFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params)
-		}
-	}
-	s.refresh()
+	}()
 }
 
-func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) (bool, error) {
+func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) {
 	if s.conn == nil {
-		return false, nil
+		return
 	}
-	dlg := NewTransferDialog(s.w, remoteName, func() {})
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, remoteName, cancel)
 	dlg.Show()
-	transferred, err := s.conn.SendFile(localPath, remoteName, params, dlg.Update)
-	dlg.Hide()
-	if err != nil {
-		return false, err
-	}
-	s.refreshPanel(1)
-	return transferred, nil
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+			s.refreshPanel(1)
+		}()
+		if _, err := s.conn.SendFile(localPath, remoteName, params, dlg.Update); err != nil {
+			dialog.ShowError(fmt.Errorf("upload %s failed: %w", remoteName, err), s.w)
+		}
+	}()
 }
 
 func (s *AppState) moveActiveToOther() {
@@ -257,38 +290,60 @@ func (s *AppState) moveActiveToOther() {
 
 func (s *AppState) doMoveEntries(active *FilePanel, entries []protocol.DirEntry) {
 	srcIsRemote := active.remote
+	if srcIsRemote && s.conn == nil {
+		return
+	}
 	params := s.transferParams()
 
-	for _, e := range entries {
-		if e.IsDir {
-			if srcIsRemote {
-				destDir := s.left.CurrentPath()
-				s.downloadDir(destDir, e.Name, params, true)
-			} else {
-				src := filepath.Join(active.CurrentPath(), e.Name)
-				if _, err := s.uploadDir(src, e.Name, params); err == nil {
-					// delete local source dir only if empty (skipped children left it non-empty; matches C rmdir-after-recurse)
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, "Moving...", cancel)
+	dlg.Show()
+	s.conn.Ctx = ctx
+
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+			s.refresh()
+		}()
+
+		for _, e := range entries {
+			if ctx.Err() != nil {
+				return
+			}
+			if e.IsDir {
+				if srcIsRemote {
+					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, true, dlg.Update); err != nil {
+						dialog.ShowError(fmt.Errorf("download dir %s failed: %w", e.Name, err), s.w)
+						return
+					}
+				} else {
+					src := filepath.Join(active.CurrentPath(), e.Name)
+					if _, err := s.conn.SendDir(src, e.Name, params, dlg.Update); err != nil {
+						dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", e.Name, err), s.w)
+						return
+					}
 					_ = os.Remove(src)
 				}
+				continue
 			}
-			s.refresh()
-			continue
-		}
-		transferred := false
-		var err error
-		if srcIsRemote {
-			destDir := s.left.CurrentPath()
-			s.downloadTo(destDir, e.Name, params, true)
-			transferred = true // server-side delete happened via M_GETDEL
-		} else {
-			transferred, err = s.uploadFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params)
-			if err == nil && transferred {
-				_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
+			if srcIsRemote {
+				if err := s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, true, dlg.Update); err != nil {
+					dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
+					return
+				}
+			} else {
+				transferred, err := s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, dlg.Update)
+				if err != nil {
+					dialog.ShowError(fmt.Errorf("upload %s failed: %w", e.Name, err), s.w)
+					return
+				}
+				if transferred {
+					_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
+				}
 			}
 		}
-		_ = err
-	}
-	s.refresh()
+	}()
 }
 
 func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
@@ -320,19 +375,24 @@ func (s *AppState) downloadTo(localDir, name string, params *protocol.Parameters
 	s.doDownload(name, localDir, params, move)
 }
 
-func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Parameters) (bool, error) {
+func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Parameters) {
 	if s.conn == nil {
-		return false, nil
+		return
 	}
-	dlg := NewTransferDialog(s.w, remoteName+"/", func() {})
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, remoteName+"/", cancel)
 	dlg.Show()
-	transferred, err := s.conn.SendDir(localPath, remoteName, params, dlg.Update)
-	dlg.Hide()
-	if err != nil {
-		return false, err
-	}
-	s.refreshPanel(1)
-	return transferred, nil
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+			s.refreshPanel(1)
+		}()
+		if _, err := s.conn.SendDir(localPath, remoteName, params, dlg.Update); err != nil {
+			dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", remoteName, err), s.w)
+		}
+	}()
 }
 
 func (s *AppState) mkdirInActive() {
@@ -370,28 +430,38 @@ func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameter
 	if s.conn == nil {
 		return
 	}
-	dlg := NewTransferDialog(s.w, name+"/", func() {})
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, name+"/", cancel)
 	dlg.Show()
-	if err := s.conn.ReceiveDir(localDir, name, params, move, dlg.Update); err != nil {
-		dlg.Hide()
-		dialog.ShowError(fmt.Errorf("download dir %s failed: %w", name, err), s.w)
-		return
-	}
-	dlg.Hide()
-	s.refreshPanel(0)
-	// if move and src remote, the server side already deleted via M_GETDEL
-	_ = move
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+		}()
+		if err := s.conn.ReceiveDir(localDir, name, params, move, dlg.Update); err != nil {
+			dialog.ShowError(fmt.Errorf("download dir %s failed: %w", name, err), s.w)
+		}
+	}()
 }
 
 func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters, move bool) {
-	dlg := NewTransferDialog(s.w, name, func() {})
-	dlg.Show()
-	if err := s.conn.ReceiveFile(localDir, name, params, move, dlg.Update); err != nil {
-		dlg.Hide()
-		dialog.ShowError(fmt.Errorf("download %s failed: %w", name, err), s.w)
+	if s.conn == nil {
 		return
 	}
-	dlg.Hide()
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, name, cancel)
+	dlg.Show()
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+		}()
+		if err := s.conn.ReceiveFile(localDir, name, params, move, dlg.Update); err != nil {
+			dialog.ShowError(fmt.Errorf("download %s failed: %w", name, err), s.w)
+		}
+	}()
 }
 
 func (s *AppState) uploadFiles() {
@@ -549,6 +619,21 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		if active.onEnterDir != nil {
 			active.onEnterDir(parent)
 		}
+	case fyne.KeySlash, "~":
+		target := "/"
+		if ev.Name == "~" {
+			home, err := os.UserHomeDir()
+			if err == nil {
+				target = home
+			}
+		}
+		if active.onEnterDir != nil {
+			active.onEnterDir(target)
+		}
+	case fyne.KeyHome:
+		active.CursorToFirst()
+	case fyne.KeyEnd:
+		active.CursorToLast()
 	case fyne.KeyEscape:
 		s.refresh()
 	case fyne.KeyInsert:
@@ -559,6 +644,14 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		active.SelectNone()
 	case fyne.KeyAsterisk:
 		active.InvertSelection()
+	case fyne.KeyF5, fyne.Key5:
+		s.copyActiveToOther()
+	case fyne.KeyF6, fyne.Key6:
+		s.moveActiveToOther()
+	case fyne.KeyF7, fyne.Key7:
+		s.mkdirInActive()
+	case fyne.KeyF8, fyne.Key8:
+		s.deleteSelected()
 	}
 }
 
@@ -568,8 +661,24 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 		return
 	}
 	params := s.transferParams()
-	for _, uri := range uris {
-		s.uploadFile(uri.Path(), filepath.Base(uri.Path()), params)
-	}
-	s.refreshPanel(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, fmt.Sprintf("Uploading %d files", len(uris)), cancel)
+	dlg.Show()
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			s.conn.Ctx = nil
+			s.refreshPanel(1)
+		}()
+		for _, uri := range uris {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, err := s.conn.SendFile(uri.Path(), filepath.Base(uri.Path()), params, dlg.Update); err != nil {
+				dialog.ShowError(fmt.Errorf("upload %s failed: %w", filepath.Base(uri.Path()), err), s.w)
+				return
+			}
+		}
+	}()
 }

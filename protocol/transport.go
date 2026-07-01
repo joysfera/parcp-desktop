@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ type TransportSetup interface {
 type PacketConn struct {
 	T        Transport
 	Features uint32
+	Ctx      context.Context
 }
 
 func NewPacketConn(t Transport) *PacketConn {
@@ -66,7 +68,7 @@ func (p *PacketConn) WriteWord(v uint16) error {
 //   IS_READY is emulated by GetBusy().
 //   We must do the equivalent of the while(IS_READY) busy-wait by polling
 //   until !GetBusy().
-func (p *PacketConn) waitBeforeRead() {
+func (p *PacketConn) waitBeforeRead() error {
 	if s, ok := p.T.(TransportSetup); ok {
 		s.SetModeInput()
 		s.SetStrobeLow()
@@ -76,12 +78,12 @@ func (p *PacketConn) waitBeforeRead() {
 		if g, ok := p.T.(interface{ GetBusy() bool }); ok {
 			if !g.GetBusy() {
 				// STROBE and BUSY are both LOW now
-				return
+				return nil
 			}
 		} else {
 			// fallback for non-busy-query transport
 			time.Sleep(100 * time.Microsecond)
-			return
+			return nil
 		}
 		time.Sleep(100 * time.Microsecond)
 	}

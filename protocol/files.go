@@ -1,9 +1,12 @@
 package protocol
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,7 +175,9 @@ func (p *PacketConn) DeleteFiles(files []string, archMode bool) (int, error) {
 
 func (p *PacketConn) deleteReceiverSide() error {
 	for {
-		p.waitBeforeRead()
+		if err := p.waitBeforeRead(); err != nil {
+			return err
+		}
 		proc, err := p.ReadWord()
 		if err != nil {
 			return err
@@ -186,7 +191,9 @@ func (p *PacketConn) deleteReceiverSide() error {
 			}
 		}
 		// status after DELINFO (or directly)
-		p.waitBeforeRead()
+		if err := p.waitBeforeRead(); err != nil {
+			return err
+		}
 		_, err = p.ReadWord()
 		if err != nil {
 			return err
@@ -204,6 +211,7 @@ func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, 
 	}
 	transferred, err := p.sendOneFile(localPath, remoteName, params, progress)
 	if err != nil {
+		log.Printf("sendOneFile error: %v — writing M_PEND", err)
 		p.WriteWord(M_PEND)
 		return false, err
 	}
@@ -242,7 +250,9 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 		return false, err
 	}
 
-	p.waitBeforeRead()
+	if err := p.waitBeforeRead(); err != nil {
+		return false, err
+	}
 	response, err := p.ReadWord()
 	if err != nil {
 		return false, fmt.Errorf("read overwrite response: %w", err)
@@ -272,6 +282,17 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 		remaining := stat.Size()
 
 		for remaining > 0 {
+			// C send_file: break_file_transfer check at top of each block iteration.
+			// Write -1 as block length to signal clean abort.
+			if p.Ctx != nil {
+				if err := p.Ctx.Err(); err != nil {
+					log.Println("cancel: B sending -1 block length (top of loop)")
+					p.WriteLong(-1)
+					p.ReadLong()
+					return false, err
+				}
+			}
+
 			toRead := bufSize
 			if toRead > remaining {
 				toRead = remaining
@@ -307,7 +328,9 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 						return false, err
 					}
 				}
-				p.waitBeforeRead()
+				if err := p.waitBeforeRead(); err != nil {
+					return false, err
+				}
 				ack, err := p.ReadWord()
 				if err != nil {
 					return false, err
@@ -360,7 +383,9 @@ func (p *PacketConn) sendMkdir(remoteName string) error {
 		return err
 	}
 	if p.Features&FEATURE_MKDIR_STATUS != 0 {
-		p.waitBeforeRead()
+		if err := p.waitBeforeRead(); err != nil {
+			return err
+		}
 		_, _ = p.ReadWord()
 	}
 	return nil
@@ -472,7 +497,9 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 		return err
 	}
 	if overWrite != M_OK {
-		p.waitBeforeRead()
+		if err := p.waitBeforeRead(); err != nil {
+			return err
+		}
 		_, _ = p.ReadWord()
 		_ = p.WriteWord(1)
 		return nil
@@ -524,7 +551,9 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 					return err
 				}
 				if params.Checksum {
-					p.waitBeforeRead()
+					if err := p.waitBeforeRead(); err != nil {
+						return err
+					}
 					crc, err := p.ReadLong()
 					if err != nil {
 						return err
@@ -548,6 +577,16 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 				return fmt.Errorf("write local file: %w", err)
 			}
 			remaining -= int64(n)
+
+			// C receive_file: break_file_transfer check after fwrite, before write_word(M_OK).
+			// Write M_INT instead of M_OK for clean abort.
+			if p.Ctx != nil {
+				if err := p.Ctx.Err(); err != nil {
+					p.WriteWord(M_INT)
+					return err
+				}
+			}
+
 			if err := p.WriteWord(M_OK); err != nil {
 				return err
 			}
@@ -567,7 +606,9 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 
 	// Status exchange: server's process_files_rec sends status after send_1_file
 	// C client: wait_before_read() → read_word() → write_word(reaction)
-	p.waitBeforeRead()
+	if err := p.waitBeforeRead(); err != nil {
+		return err
+	}
 	_, err = p.ReadWord()
 	if err != nil {
 		return err
@@ -604,7 +645,9 @@ func (p *PacketConn) ReceiveFile(localDir, remoteName string, params *Parameters
 	}
 
 	// First command inside process_files_on_receiver_side: wait then read.
-	p.waitBeforeRead()
+	if err := p.waitBeforeRead(); err != nil {
+		return err
+	}
 	c, err = p.ReadWord()
 	if err != nil {
 		return err
@@ -614,11 +657,21 @@ func (p *PacketConn) ReceiveFile(localDir, remoteName string, params *Parameters
 	}
 
 	if err := p.receiveOneFileAfterMput(localDir, remoteName, "", params, progress); err != nil {
+		// On cancel: the server's process_files_rec wrote status and is
+		// waiting for our reaction. Do the status exchange to keep in sync.
+		if errors.Is(err, context.Canceled) {
+			if serr := p.waitBeforeRead(); serr == nil {
+				p.ReadWord()
+				p.WriteWord(0)
+			}
+		}
 		return err
 	}
 
 	// Read M_PEND (single file batch)
-	p.waitBeforeRead()
+	if err := p.waitBeforeRead(); err != nil {
+		return err
+	}
 	c, err = p.ReadWord()
 	if err != nil {
 		return err
@@ -657,7 +710,9 @@ func (p *PacketConn) ReceiveDir(localDir, remoteName string, params *Parameters,
 	}
 
 	for {
-		p.waitBeforeRead()
+		if err := p.waitBeforeRead(); err != nil {
+			return err
+		}
 		cmd, err := p.ReadWord()
 		if err != nil {
 			return err
@@ -688,6 +743,12 @@ func (p *PacketConn) ReceiveDir(localDir, remoteName string, params *Parameters,
 			continue
 		case M_PUT:
 			if err := p.receiveOneFileAfterMput(targetBase, "", remoteName, params, progress); err != nil {
+				if errors.Is(err, context.Canceled) {
+					if serr := p.waitBeforeRead(); serr == nil {
+						p.ReadWord()
+						p.WriteWord(0)
+					}
+				}
 				return err
 			}
 			continue

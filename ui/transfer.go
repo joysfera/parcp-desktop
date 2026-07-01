@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 
 	"fyne.io/fyne/v2"
@@ -14,10 +15,10 @@ type TransferDialog struct {
 	title    *widget.Label
 	progress *widget.ProgressBar
 	info     *widget.Label
-	cancel   func()
+	cancel   context.CancelFunc
 }
 
-func NewTransferDialog(parent fyne.Window, filename string, cancel func()) *TransferDialog {
+func NewTransferDialog(parent fyne.Window, filename string, cancel context.CancelFunc) *TransferDialog {
 	t := &TransferDialog{
 		title:    widget.NewLabel(fmt.Sprintf("Transferring: %s", filename)),
 		progress: widget.NewProgressBar(),
@@ -34,7 +35,6 @@ func NewTransferDialog(parent fyne.Window, filename string, cancel func()) *Tran
 				if t.cancel != nil {
 					t.cancel()
 				}
-				t.dialog.Hide()
 			}),
 		),
 	)

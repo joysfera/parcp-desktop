@@ -503,6 +503,22 @@ func (p *FilePanel) CursorDown() {
 	}
 }
 
+func (p *FilePanel) CursorToFirst() {
+	if len(p.displayed) > 0 {
+		p.cursor = 0
+		p.updateRows()
+		p.scrollToCursor()
+	}
+}
+
+func (p *FilePanel) CursorToLast() {
+	if len(p.displayed) > 0 {
+		p.cursor = len(p.displayed) - 1
+		p.updateRows()
+		p.scrollToCursor()
+	}
+}
+
 func (p *FilePanel) moveCursorDown() {
 	if p.cursor < len(p.displayed)-1 {
 		p.cursor++

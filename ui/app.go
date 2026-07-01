@@ -34,7 +34,19 @@ type keySink struct {
 
 func (k *keySink) FocusGained() {}
 func (k *keySink) FocusLost()   {}
-func (k *keySink) TypedRune(rune) {}
+func (k *keySink) TypedRune(r rune) {
+	if k.handler != nil {
+		switch {
+		case r >= '5' && r <= '8':
+			names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
+			k.handler(&fyne.KeyEvent{Name: names[r]})
+		case r == '/':
+			k.handler(&fyne.KeyEvent{Name: fyne.KeySlash})
+		case r == '~':
+			k.handler(&fyne.KeyEvent{Name: "~"})
+		}
+	}
+}
 func (k *keySink) TypedKey(ev *fyne.KeyEvent) {
 	if k.handler != nil {
 		k.handler(ev)
