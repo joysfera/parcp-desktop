@@ -194,13 +194,21 @@ func (p *PacketConn) deleteReceiverSide() error {
 		if err := p.waitBeforeRead(); err != nil {
 			return err
 		}
-		_, err = p.ReadWord()
+		status, err := p.ReadWord()
 		if err != nil {
 			return err
 		}
-		// reaction = 1 (continue), as in pfors for client
-		if err := p.WriteWord(1); err != nil {
+		_ = status
+		// reaction: 0=Quit (cancel), 1=Ignore (default)
+		reaction := uint16(1)
+		if p.Ctx != nil && p.Ctx.Err() != nil {
+			reaction = 0
+		}
+		if err := p.WriteWord(reaction); err != nil {
 			return err
+		}
+		if reaction == 0 {
+			return fmt.Errorf("delete cancelled")
 		}
 	}
 }
@@ -287,7 +295,7 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 			if p.Ctx != nil {
 				if err := p.Ctx.Err(); err != nil {
 					log.Println("cancel: B sending -1 block length (top of loop)")
-					p.WriteLong(-1)
+					p.WriteLong(0xFFFFFFFF)
 					p.ReadLong()
 					return false, err
 				}

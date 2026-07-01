@@ -512,13 +512,6 @@ func (s *AppState) deleteSelected() {
 func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
 	delRemote := active.remote
 	if delRemote && s.conn != nil {
-		// Ensure server has _send_subdir=TRUE before M_DEL of a directory.
-		// Matches C: B_SUBDIR in parameters makes server recurse into dirs
-		// on PROCESS_DELETE (see process_files_rec in parcp.c).
-		p := s.transferParams()
-		p.SendSubdir = true
-		_ = protocol.SendParameters(s.conn, p)
-
 		n, err := s.conn.DeleteFiles(names, false)
 		if err != nil {
 			dialog.ShowError(fmt.Errorf("delete failed: %w", err), s.w)
