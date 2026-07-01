@@ -195,18 +195,7 @@ func (s *AppState) showPropertiesDialog() {
 			p.showSize = s.cfg.UI.ShowSize
 			p.showDate = s.cfg.UI.ShowDate
 			p.sortAsc = !s.cfg.UI.SortReverse
-			sm := s.cfg.UI.SortMode
-			p.sortBy = SortName
-			switch sm {
-			case "ext":
-				p.sortBy = SortExt
-			case "date":
-				p.sortBy = SortDate
-			case "size":
-				p.sortBy = SortSize
-			case "unsorted":
-				p.sortBy = SortUnsorted
-			}
+			p.sortBy = sortModeFromConfig(s.cfg.UI.SortMode)
 			p.updateRows()
 			p.updateFooter()
 		}

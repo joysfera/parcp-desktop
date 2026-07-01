@@ -451,6 +451,14 @@ func (p *FilePanel) sortEntries() {
 		switch p.sortBy {
 		case SortName:
 			cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		case SortExt:
+			extA := extKey(a.Name)
+			extB := extKey(b.Name)
+			if extA == extB {
+				cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+			} else {
+				cmp = extA < extB
+			}
 		case SortSize:
 			cmp = a.Size < b.Size
 		case SortDate:
@@ -470,6 +478,34 @@ func (p *FilePanel) sortEntries() {
 	if p.cursor >= len(p.displayed) {
 		p.cursor = 0
 	}
+}
+
+// sortModeFromConfig converts a config sort-mode string to a SortMode value.
+func sortModeFromConfig(s string) SortMode {
+	switch s {
+	case "ext":
+		return SortExt
+	case "date":
+		return SortDate
+	case "size":
+		return SortSize
+	case "unsorted":
+		return SortUnsorted
+	default:
+		return SortName
+	}
+}
+
+// extKey returns the lowercased extension (including dot) for sorting by extension.
+// Files without an extension get an empty key; hidden files (starting with '.') are
+// sorted using the entire name as extension.
+func extKey(name string) string {
+	if name == "" || name[0] != '.' {
+		if i := strings.LastIndex(name, "."); i >= 0 {
+			return strings.ToLower(name[i:])
+		}
+	}
+	return strings.ToLower(name)
 }
 
 func (p *FilePanel) ActivateCurrent() {

@@ -82,6 +82,14 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	state.left = NewFilePanel(false)
 	state.right = NewFilePanel(true)
 
+	// apply config UI settings to both panels
+	for _, p := range []*FilePanel{state.left, state.right} {
+		p.sortBy = sortModeFromConfig(cfg.UI.SortMode)
+		p.sortAsc = !cfg.UI.SortReverse
+		p.showSize = cfg.UI.ShowSize
+		p.showDate = cfg.UI.ShowDate
+	}
+
 	state.left.onEnterDir = func(path string) {
 		state.left.SetPath(path)
 		state.refreshPanel(0)
