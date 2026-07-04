@@ -564,7 +564,9 @@ func (p *FilePanel) moveCursorDown() {
 }
 
 func (p *FilePanel) ToggleSelect() {
-	p.selection[p.cursor] = !p.selection[p.cursor]
+	if p.displayed[p.cursor].Name != ".." {
+		p.selection[p.cursor] = !p.selection[p.cursor]
+	}
 	p.updateRows()
 	p.moveCursorDown()
 }
