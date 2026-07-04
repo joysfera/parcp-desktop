@@ -184,8 +184,14 @@ func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry)
 	}
 	params := s.transferParams()
 
+	var totalBytes int64
+	for _, e := range entries {
+		if !e.IsDir { totalBytes += e.Size }
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	dlg := NewTransferDialog(s.w, "Copying...", cancel)
+	dlg.SetTotalBytes(totalBytes)
 	dlg.Show()
 	s.conn.Ctx = ctx
 
@@ -197,9 +203,8 @@ func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry)
 		}()
 
 		for _, e := range entries {
-			if ctx.Err() != nil {
-				return
-			}
+			if ctx.Err() != nil { return }
+			dlg.SetFileName(e.Name)
 			if e.IsDir {
 				if srcIsRemote {
 					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, false, dlg.Update); err != nil {
