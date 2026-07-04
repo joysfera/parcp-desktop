@@ -44,6 +44,10 @@ func (k *keySink) TypedRune(r rune) {
 			k.handler(&fyne.KeyEvent{Name: fyne.KeySlash})
 		case r == '~':
 			k.handler(&fyne.KeyEvent{Name: "~"})
+		case r == '+':
+			k.handler(&fyne.KeyEvent{Name: fyne.KeyPlus})
+		case r == '-':
+			k.handler(&fyne.KeyEvent{Name: fyne.KeyMinus})
 		}
 	}
 }
@@ -123,6 +127,21 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 
 	state.sink = &keySink{handler: state.keyHandler}
 	state.w.Canvas().SetOnTypedKey(state.keyHandler)
+	state.w.Canvas().SetOnTypedRune(func(r rune) {
+		switch {
+		case r >= '5' && r <= '8':
+			names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
+			state.keyHandler(&fyne.KeyEvent{Name: names[r]})
+		case r == '/':
+			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeySlash})
+		case r == '~':
+			state.keyHandler(&fyne.KeyEvent{Name: "~"})
+		case r == '+':
+			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeyPlus})
+		case r == '-':
+			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeyMinus})
+		}
+	})
 	state.registerShortcuts()
 	w.SetOnDropped(state.onDrop)
 
