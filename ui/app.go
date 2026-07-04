@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -40,14 +39,8 @@ func (k *keySink) TypedRune(r rune) {
 		case r >= '5' && r <= '8':
 			names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
 			k.handler(&fyne.KeyEvent{Name: names[r]})
-		case r == '/':
-			k.handler(&fyne.KeyEvent{Name: fyne.KeySlash})
 		case r == '~':
 			k.handler(&fyne.KeyEvent{Name: "~"})
-		case r == '+':
-			k.handler(&fyne.KeyEvent{Name: fyne.KeyPlus})
-		case r == '-':
-			k.handler(&fyne.KeyEvent{Name: fyne.KeyMinus})
 		}
 	}
 }
@@ -126,23 +119,6 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	state.right.updateRows()
 
 	state.sink = &keySink{handler: state.keyHandler}
-	state.w.Canvas().SetOnTypedKey(state.keyHandler)
-	state.w.Canvas().SetOnTypedRune(func(r rune) {
-		switch {
-		case r >= '5' && r <= '8':
-			names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
-			state.keyHandler(&fyne.KeyEvent{Name: names[r]})
-		case r == '/':
-			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeySlash})
-		case r == '~':
-			state.keyHandler(&fyne.KeyEvent{Name: "~"})
-		case r == '+':
-			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeyPlus})
-		case r == '-':
-			state.keyHandler(&fyne.KeyEvent{Name: fyne.KeyMinus})
-		}
-	})
-	state.registerShortcuts()
 	w.SetOnDropped(state.onDrop)
 
 	return state
@@ -247,20 +223,4 @@ func (s *AppState) refreshPanel(idx int) {
 		panel.SetEntries(panel.CurrentPath(), entries)
 		panel.SetRemoteSummary(summary)
 	}
-}
-
-func (s *AppState) registerShortcuts() {
-	canv := s.w.Canvas()
-	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF5}, func(shortcut fyne.Shortcut) {
-		s.copyActiveToOther()
-	})
-	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF6}, func(shortcut fyne.Shortcut) {
-		s.moveActiveToOther()
-	})
-	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF7}, func(shortcut fyne.Shortcut) {
-		s.mkdirInActive()
-	})
-	canv.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF8}, func(shortcut fyne.Shortcut) {
-		s.deleteSelected()
-	})
 }

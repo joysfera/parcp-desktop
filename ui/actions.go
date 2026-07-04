@@ -643,13 +643,13 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		active.SelectNone()
 	case fyne.KeyAsterisk:
 		active.InvertSelection()
-	case fyne.KeyF5, fyne.Key5:
+	case fyne.KeyF5:
 		s.copyActiveToOther()
-	case fyne.KeyF6, fyne.Key6:
+	case fyne.KeyF6:
 		s.moveActiveToOther()
-	case fyne.KeyF7, fyne.Key7:
+	case fyne.KeyF7:
 		s.mkdirInActive()
-	case fyne.KeyF8, fyne.Key8:
+	case fyne.KeyF8:
 		s.deleteSelected()
 	}
 }
