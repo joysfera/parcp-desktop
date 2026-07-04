@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -138,6 +139,11 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	}
 	state.searchTimer = time.AfterFunc(time.Hour, state.clearSearch)
 	state.searchTimer.Stop()
+
+	w.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl}, func(_ fyne.Shortcut) { state.refresh() })
+	w.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyQ, Modifier: fyne.KeyModifierControl}, func(_ fyne.Shortcut) { state.w.Close() })
+	w.Canvas().AddShortcut(&fyne.ShortcutSelectAll{}, func(_ fyne.Shortcut) { state.activePanel().SelectAll() })
+
 	w.SetOnDropped(state.onDrop)
 
 	return state
