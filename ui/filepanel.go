@@ -369,16 +369,28 @@ func (p *FilePanel) updateRows() {
 }
 
 func (p *FilePanel) scrollToCursor() {
-	if len(p.rows) == 0 || p.cursor < 0 {
+	if len(p.rows) == 0 || p.cursor < 0 || p.cursor >= len(p.rows) {
 		return
 	}
-	rowH := p.rows[0].MinSize().Height
+	curTop := p.rows[p.cursor].Position().Y
+	rowH := p.rows[p.cursor].MinSize().Height
 	if rowH <= 0 {
 		return
 	}
-	targetY := float32(p.cursor) * rowH
-	contentH := p.rowContent.MinSize().Height
+	curBot := curTop + rowH
 	viewH := p.scroll.Size().Height
+	offY := p.scroll.Offset.Y
+
+	if curTop >= offY-rowH && curBot <= offY+viewH+rowH {
+		return
+	}
+
+	targetY := curTop - 2*rowH
+	if targetY < 0 {
+		targetY = 0
+	}
+
+	contentH := p.rowContent.MinSize().Height
 	maxY := contentH - viewH
 	if maxY < 0 {
 		maxY = 0
@@ -386,11 +398,8 @@ func (p *FilePanel) scrollToCursor() {
 	if targetY > maxY {
 		targetY = maxY
 	}
-	if targetY < 0 {
-		targetY = 0
-	}
-	p.scroll.Offset.Y = targetY
-	p.scroll.Refresh()
+
+	p.scroll.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.Delta{DY: offY - targetY}})
 }
 
 func (p *FilePanel) SetEntries(path string, entries []protocol.DirEntry) {
@@ -537,6 +546,65 @@ func (p *FilePanel) CursorDown() {
 		p.updateRows()
 		p.scrollToCursor()
 	}
+}
+
+func (p *FilePanel) PageUp() {
+	rowH := float32(0)
+	if len(p.rows) > 0 {
+		rowH = p.rows[0].MinSize().Height
+	}
+	if rowH <= 0 {
+		return
+	}
+	visible := int(p.scroll.Size().Height / rowH)
+	if visible < 1 {
+		visible = 1
+	}
+	p.cursor -= visible
+	if p.cursor < 0 {
+		p.cursor = 0
+	}
+	p.updateRows()
+	p.scrollToCursor()
+}
+
+func (p *FilePanel) PageDown() {
+	rowH := float32(0)
+	if len(p.rows) > 0 {
+		rowH = p.rows[0].MinSize().Height
+	}
+	if rowH <= 0 {
+		return
+	}
+	visible := int(p.scroll.Size().Height / rowH)
+	if visible < 1 {
+		visible = 1
+	}
+	p.cursor += visible
+	if p.cursor >= len(p.displayed) {
+		p.cursor = len(p.displayed) - 1
+	}
+	p.updateRows()
+	p.scrollToCursor()
+}
+
+func (p *FilePanel) LocateEntry(prefix string, caseSensitive bool) int {
+	if prefix == "" {
+		return -1
+	}
+	if !caseSensitive {
+		prefix = strings.ToLower(prefix)
+	}
+	for i, e := range p.displayed {
+		name := e.Name
+		if !caseSensitive {
+			name = strings.ToLower(name)
+		}
+		if strings.HasPrefix(name, prefix) {
+			return i
+		}
+	}
+	return -1
 }
 
 func (p *FilePanel) CursorToFirst() {

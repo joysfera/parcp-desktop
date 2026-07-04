@@ -609,6 +609,17 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		active.CursorUp()
 	case fyne.KeyDown:
 		active.CursorDown()
+	case fyne.KeyLeft:
+		parent := filepath.Dir(active.CurrentPath())
+		if active.onEnterDir != nil {
+			active.onEnterDir(parent)
+		}
+	case fyne.KeyRight:
+		active.ActivateCurrent()
+	case fyne.KeyPageUp:
+		active.PageUp()
+	case fyne.KeyPageDown:
+		active.PageDown()
 	case fyne.KeySpace:
 		active.ToggleSelect()
 	case fyne.KeyReturn:
@@ -634,6 +645,7 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 	case fyne.KeyEnd:
 		active.CursorToLast()
 	case fyne.KeyEscape:
+		s.clearSearch()
 		s.refresh()
 	case fyne.KeyInsert:
 		active.ToggleSelect()

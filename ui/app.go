@@ -3,6 +3,7 @@ package ui
 import (
 	"log"
 	"os"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -14,33 +15,46 @@ import (
 )
 
 type AppState struct {
-	a         fyne.App
-	w         fyne.Window
-	left      *FilePanel
-	right     *FilePanel
-	active    int // 0=left, 1=right
-	conn      *protocol.PacketConn
-	transport protocol.Transport
-	cfg       *config.Config
-	connInfo  string
-	sink      *keySink
+	a            fyne.App
+	w            fyne.Window
+	left         *FilePanel
+	right        *FilePanel
+	active       int // 0=left, 1=right
+	conn         *protocol.PacketConn
+	transport    protocol.Transport
+	cfg          *config.Config
+	connInfo     string
+	sink         *keySink
+	searchBuffer string
+	searchTimer  *time.Timer
 }
 
 type keySink struct {
 	widget.BaseWidget
-	handler func(*fyne.KeyEvent)
+	handler       func(*fyne.KeyEvent)
+	typeAhead     func(rune)
 }
 
 func (k *keySink) FocusGained() {}
 func (k *keySink) FocusLost()   {}
 func (k *keySink) TypedRune(r rune) {
-	if k.handler != nil {
-		switch {
-		case r >= '5' && r <= '8':
-			names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
-			k.handler(&fyne.KeyEvent{Name: names[r]})
-		case r == '~':
-			k.handler(&fyne.KeyEvent{Name: "~"})
+	switch {
+	case r >= '5' && r <= '8':
+		if k.handler == nil {
+			return
+		}
+		names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
+		k.handler(&fyne.KeyEvent{Name: names[r]})
+	case r == '~':
+		if k.handler == nil {
+			return
+		}
+		k.handler(&fyne.KeyEvent{Name: "~"})
+	case r == '/':
+		// handled by TypedKey → keyHandler(KeySlash)
+	default:
+		if k.typeAhead != nil {
+			k.typeAhead(r)
 		}
 	}
 }
@@ -118,7 +132,12 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	state.left.updateRows()
 	state.right.updateRows()
 
-	state.sink = &keySink{handler: state.keyHandler}
+	state.sink = &keySink{
+		handler:   state.keyHandler,
+		typeAhead: state.handleTypeAhead,
+	}
+	state.searchTimer = time.AfterFunc(time.Hour, state.clearSearch)
+	state.searchTimer.Stop()
 	w.SetOnDropped(state.onDrop)
 
 	return state
@@ -223,4 +242,24 @@ func (s *AppState) refreshPanel(idx int) {
 		panel.SetEntries(panel.CurrentPath(), entries)
 		panel.SetRemoteSummary(summary)
 	}
+}
+
+func (s *AppState) clearSearch() {
+	s.searchBuffer = ""
+	s.searchTimer.Stop()
+}
+
+func (s *AppState) handleTypeAhead(r rune) {
+	s.searchTimer.Stop()
+	active := s.activePanel()
+	s.searchBuffer += string(r)
+	idx := active.LocateEntry(s.searchBuffer, s.cfg.Transfer.CaseSensitive)
+	if idx >= 0 {
+		active.cursor = idx
+		active.updateRows()
+		active.scrollToCursor()
+	} else {
+		s.searchBuffer = s.searchBuffer[:len(s.searchBuffer)-1]
+	}
+	s.searchTimer.Reset(1500 * time.Millisecond)
 }
