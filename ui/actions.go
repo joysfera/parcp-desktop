@@ -185,25 +185,20 @@ func (s *AppState) copyActiveToOther() {
 		return
 	}
 
+	params := s.transferParams()
+	var totalBytes int64
+	var msg string
+	if s.cfg.Transfer.CheckInfo {
+		totalBytes, totalFiles, _ := s.collectInfo(active, entries, params)
+		msg = fmt.Sprintf("Copy %d files? (total size %s)", totalFiles, formatSize(totalBytes))
+	} else {
+		msg = "Copy file(s)?"
+	}
 	if s.cfg.Confirm.Copy {
-		var total int64
-		cnt := 0
-		for _, e := range entries {
-			if e.Name != ".." {
-				total += e.Size
-				cnt++
-			}
-		}
-		msg := fmt.Sprintf("Copy %d items?", cnt)
-		if total > 0 {
-			msg = fmt.Sprintf("Copy %d items? (total size %s)", cnt, formatSize(total))
-		}
-		s.showConfirm("Copy", msg, func() {
-			s.doCopyEntries(active, entries)
-		})
+		s.showConfirm("Copy", msg, func() { s.doCopyEntries(active, entries, totalBytes) })
 		return
 	}
-	s.doCopyEntries(active, entries)
+	s.doCopyEntries(active, entries, totalBytes)
 }
 
 // getLocalFilesInfo recursively counts files in a local path.
@@ -233,11 +228,10 @@ func getLocalFilesInfo(root string, archMode bool) (files int, bytes int64, fold
 // collectInfo pre-counts entries and sends totals to the server.
 // Matches C's zjistit_kompletni_info + send_collected_info (shell.c:853-864, parcp.c:1508-1516).
 // For local source always pre-counts; for remote source only when params.CheckInfo is set.
-func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters) (totalBytes int64) {
+func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters) (totalBytes int64, totalFiles int, totalFolders int) {
 	if active.remote && !params.CheckInfo {
-		return 0
+		return 0, 0, 0
 	}
-	var totalFiles, totalFolders int
 	for _, e := range entries {
 		if e.IsDir {
 			if active.remote {
@@ -264,10 +258,13 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 
 // doEntries handles the actual transfer loop for copying or moving.
 // Matches C's process_entries(okno, kopirovat/presouvat) (shell.c:787-851).
-func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, title string, move bool) {
+func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, title string, move bool, totalBytes int64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	dlg := NewTransferDialog(s.w, title, "", cancel)
-	dlg.SetTotalBytes(s.collectInfo(active, entries, params))
+	if totalBytes == 0 {
+		totalBytes, _, _ = s.collectInfo(active, entries, params)
+	}
+	dlg.SetTotalBytes(totalBytes)
 	dlg.Show()
 	s.conn.Ctx = ctx
 
@@ -322,9 +319,14 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 	}()
 }
 
-func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry) {
+func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry, totalBytes int64) {
 	if active.remote && s.conn == nil { return }
-	s.doEntries(active, entries, s.transferParams(), "Copying", false)
+	s.doEntries(active, entries, s.transferParams(), "Copying", false, totalBytes)
+}
+
+func (s *AppState) doMoveEntries(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, totalBytes int64) {
+	if active.remote && s.conn == nil { return }
+	s.doEntries(active, entries, params, "Moving", true, totalBytes)
 }
 
 func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) {
@@ -362,27 +364,24 @@ func (s *AppState) moveActiveToOther() {
 	if len(entries) == 0 {
 		return
 	}
+	params := s.transferParams()
+	var totalBytes int64
+	var msg string
+	if s.cfg.Transfer.CheckInfo {
+		totalBytes, totalFiles, _ := s.collectInfo(active, entries, params)
+		msg = fmt.Sprintf("Move %d files? (total size %s)", totalFiles, formatSize(totalBytes))
+	} else {
+		msg = "Move file(s)?"
+	}
 	if s.cfg.Confirm.Move {
-		var total int64
-		cnt := 0
-		for _, e := range entries {
-			if e.Name != ".." {
-				total += e.Size
-				cnt++
-			}
-		}
-		msg := fmt.Sprintf("Move %d items?", cnt)
-		if total > 0 {
-			msg = fmt.Sprintf("Move %d items? (total size %s)", cnt, formatSize(total))
-		}
 		s.showConfirm("Move", msg, func() {
 			if active.remote && s.conn == nil { return }
-			s.doEntries(active, entries, s.transferParams(), "Moving", true)
+			s.doMoveEntries(active, entries, params, totalBytes)
 		})
 		return
 	}
 	if active.remote && s.conn == nil { return }
-	s.doEntries(active, entries, s.transferParams(), "Moving", true)
+	s.doMoveEntries(active, entries, params, totalBytes)
 }
 
 func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
