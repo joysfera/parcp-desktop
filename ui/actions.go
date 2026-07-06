@@ -243,6 +243,10 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 	dlg.Show()
 	s.conn.Ctx = ctx
 
+	onOpen := func(name string, size int64) {
+		dlg.SetFileName(name)
+	}
+
 	go func() {
 		defer func() {
 			dlg.Hide()
@@ -251,15 +255,17 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 		}()
 		for _, e := range entries {
 			if ctx.Err() != nil { return }
-			dlg.SetFileName(e.Name)
+			if !e.IsDir {
+				onOpen(e.Name, e.Size)
+			}
 			if e.IsDir {
 				if active.remote {
-					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, move, dlg.Update); err != nil {
+					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update); err != nil {
 						dialog.ShowError(fmt.Errorf("download dir %s failed: %w", e.Name, err), s.w)
 						return
 					}
 				} else {
-					if _, err := s.conn.SendDir(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, dlg.Update); err != nil {
+					if _, err := s.conn.SendDir(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update); err != nil {
 						dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", e.Name, err), s.w)
 						return
 					}
@@ -270,12 +276,12 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 				continue
 			}
 			if active.remote {
-				if err := s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, move, dlg.Update); err != nil {
+				if err := s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update); err != nil {
 					dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
 					return
 				}
 			} else {
-				transferred, err := s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, dlg.Update)
+				transferred, err := s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update)
 				if err != nil {
 					dialog.ShowError(fmt.Errorf("upload %s failed: %w", e.Name, err), s.w)
 					return
@@ -307,7 +313,7 @@ func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Par
 			s.conn.Ctx = nil
 			s.refreshPanel(1)
 		}()
-		if _, err := s.conn.SendFile(localPath, remoteName, params, dlg.Update); err != nil {
+		if _, err := s.conn.SendFile(localPath, remoteName, params, nil, dlg.Update); err != nil {
 			dialog.ShowError(fmt.Errorf("upload %s failed: %w", remoteName, err), s.w)
 		}
 	}()
@@ -396,7 +402,7 @@ func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Para
 			s.conn.Ctx = nil
 			s.refreshPanel(1)
 		}()
-		if _, err := s.conn.SendDir(localPath, remoteName, params, dlg.Update); err != nil {
+		if _, err := s.conn.SendDir(localPath, remoteName, params, nil, dlg.Update); err != nil {
 			dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", remoteName, err), s.w)
 		}
 	}()
@@ -446,7 +452,7 @@ func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameter
 			dlg.Hide()
 			s.conn.Ctx = nil
 		}()
-		if err := s.conn.ReceiveDir(localDir, name, params, move, dlg.Update); err != nil {
+		if err := s.conn.ReceiveDir(localDir, name, params, move, nil, dlg.Update); err != nil {
 			dialog.ShowError(fmt.Errorf("download dir %s failed: %w", name, err), s.w)
 		}
 	}()
@@ -465,7 +471,7 @@ func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters
 			dlg.Hide()
 			s.conn.Ctx = nil
 		}()
-		if err := s.conn.ReceiveFile(localDir, name, params, move, dlg.Update); err != nil {
+		if err := s.conn.ReceiveFile(localDir, name, params, move, nil, dlg.Update); err != nil {
 			dialog.ShowError(fmt.Errorf("download %s failed: %w", name, err), s.w)
 		}
 	}()
@@ -693,7 +699,7 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 			if ctx.Err() != nil {
 				return
 			}
-			if _, err := s.conn.SendFile(uri.Path(), filepath.Base(uri.Path()), params, dlg.Update); err != nil {
+			if _, err := s.conn.SendFile(uri.Path(), filepath.Base(uri.Path()), params, nil, dlg.Update); err != nil {
 				dialog.ShowError(fmt.Errorf("upload %s failed: %w", filepath.Base(uri.Path()), err), s.w)
 				return
 			}
