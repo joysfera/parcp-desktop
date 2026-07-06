@@ -92,6 +92,20 @@ func (t *TransferDialog) SetTotalBytes(n int64) {
 	t.mu.Unlock()
 }
 
+func (t *TransferDialog) SetBarsVisible(v bool) {
+	if v {
+		t.fileProgress.Show()
+		t.totalTitle.Show()
+		t.totalProgress.Show()
+		t.totalInfo.Show()
+	} else {
+		t.fileProgress.Hide()
+		t.totalTitle.Hide()
+		t.totalProgress.Hide()
+		t.totalInfo.Hide()
+	}
+}
+
 // Update matches shell.c update_copyinfo: file progress bar + total progress + ETA.
 func (t *TransferDialog) Update(fileDone, fileTotal int64) {
 	if fileTotal > 0 {

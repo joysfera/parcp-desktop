@@ -515,33 +515,79 @@ func (s *AppState) deleteSelected() {
 	if len(entries) == 0 {
 		return
 	}
-
 	var names []string
+	hasDirs := false
 	for _, e := range entries {
 		names = append(names, e.Name)
+		if e.IsDir {
+			hasDirs = true
+		}
 	}
-
+	needCount := s.cfg.Transfer.CheckInfo && hasDirs
 	confirmMsg := fmt.Sprintf("Delete %d file(s)?", len(names))
+	if needCount {
+		if active.remote {
+			ctx, cancel := context.WithCancel(context.Background())
+			dlg := NewTransferDialog(s.w, "Collecting info", fmt.Sprintf("%d items", len(names)), cancel)
+			dlg.SetBarsVisible(false)
+			dlg.Show()
+			ch := make(chan [2]int, 1)
+			go func() {
+				files, folders := 0, 0
+				for _, e := range entries {
+					if ctx.Err() != nil {
+						ch <- [2]int{0, 0}
+						return
+					}
+					dlg.SetFileName(e.Name)
+					if e.IsDir && s.conn != nil {
+						f, _, dirs, _ := s.conn.GetFilesInfo(e.Name, s.cfg.Transfer.ArchiveMode)
+						files += f
+						folders += dirs
+					} else {
+						files++
+					}
+				}
+				ch <- [2]int{files, folders}
+			}()
+			res := <-ch
+			dlg.Hide()
+			if ctx.Err() != nil {
+				return
+			}
+			if res[0] > 0 || res[1] > 0 {
+				confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", res[0], res[1])
+			}
+		} else {
+			totalFiles, totalFolders := 0, 0
+			for _, e := range entries {
+				if e.IsDir {
+					f, _, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), s.cfg.Transfer.ArchiveMode)
+					totalFiles += f
+					totalFolders += dirs
+				} else {
+					totalFiles++
+				}
+			}
+			if totalFiles > 0 || totalFolders > 0 {
+				confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", totalFiles, totalFolders)
+			}
+		}
+	}
+	doDelete := func() { s.doDeleteSelected(active, names) }
 	if s.cfg.Confirm.Delete {
 		dialog.ShowConfirm("Confirm Delete", confirmMsg, func(ok bool) {
 			if ok {
-				s.doDeleteSelected(active, names)
+				doDelete()
 			}
 		}, s.w)
 		return
 	}
-	s.doDeleteSelected(active, names)
+	doDelete()
 }
 
 func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
-	delRemote := active.remote
-	if delRemote && s.conn != nil {
-		n, err := s.conn.DeleteFiles(names, false)
-		if err != nil {
-			dialog.ShowError(fmt.Errorf("delete failed: %w", err), s.w)
-		}
-		_ = n
-	} else {
+	if !active.remote {
 		for _, name := range names {
 			p := filepath.Join(active.CurrentPath(), name)
 			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
@@ -550,8 +596,38 @@ func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
 				_ = os.Remove(p)
 			}
 		}
+		s.refreshPanel(s.active)
+		return
 	}
-	s.refreshPanel(s.active)
+	if s.conn == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, "Deleting", fmt.Sprintf("%d file(s)", len(names)), cancel)
+	dlg.SetBarsVisible(false)
+	dlg.Show()
+	s.conn.Ctx = ctx
+	go func() {
+		defer func() {
+			dlg.Hide()
+			if s.conn != nil {
+				s.conn.Ctx = nil
+			}
+			s.refreshPanel(s.active)
+		}()
+		for _, name := range names {
+			if ctx.Err() != nil {
+				return
+			}
+		onInfo := dlg.SetFileName
+			if _, err := s.conn.DeleteFiles([]string{name}, false, onInfo); err != nil {
+				if ctx.Err() == nil {
+					dialog.ShowError(fmt.Errorf("delete %s failed: %w", name, err), s.w)
+				}
+				return
+			}
+		}
+	}()
 }
 
 func (s *AppState) refresh() {

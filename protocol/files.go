@@ -41,6 +41,10 @@ type ProgressFunc func(bytesDone, bytesTotal int64)
 // OpenFileFunc is called when a single file transfer starts (like C's open_copyinfo).
 type OpenFileFunc func(name string, size int64)
 
+// DeleteInfoFunc is called with the filename of each individual file the server
+// is about to delete (received via M_DELINFO).
+type DeleteInfoFunc func(name string)
+
 // GetFilesInfo sends M_GETINFO to the server and reads back recursive
 // file/folder/byte counts for the given mask.
 // Matches C's get_files_info(remote) (parcp.c:2084-2095).
@@ -203,17 +207,7 @@ func (p *PacketConn) MkDir(name string) error {
 	return nil
 }
 
-func (p *PacketConn) DeleteFiles(files []string, archMode bool) (int, error) {
-	// Follow C client exactly (parcp.c:2117, client==TRUE):
-	//   write_word(M_DEL);
-	//   send_string(del_mask);
-	//   status = process_files_on_receiver_side();
-	//
-	// pfors (1993): wait_before_read(); Process=read_word();
-	// if (M_DELINFO) receive_string(name);
-	// wait_before_read(); status=read_word();
-	// write_word(1);  /* reaction */
-	// loop until M_PEND.
+func (p *PacketConn) DeleteFiles(files []string, archMode bool, onInfo DeleteInfoFunc) (int, error) {
 	count := 0
 	for _, f := range files {
 		if err := p.WriteWord(M_DEL); err != nil {
@@ -222,7 +216,7 @@ func (p *PacketConn) DeleteFiles(files []string, archMode bool) (int, error) {
 		if err := p.SendString(f); err != nil {
 			return count, err
 		}
-		if err := p.deleteReceiverSide(); err != nil {
+		if err := p.deleteReceiverSide(onInfo); err != nil {
 			return count, err
 		}
 		count++
@@ -230,7 +224,7 @@ func (p *PacketConn) DeleteFiles(files []string, archMode bool) (int, error) {
 	return count, nil
 }
 
-func (p *PacketConn) deleteReceiverSide() error {
+func (p *PacketConn) deleteReceiverSide(onInfo DeleteInfoFunc) error {
 	for {
 		if err := p.waitBeforeRead(); err != nil {
 			return err
@@ -243,11 +237,14 @@ func (p *PacketConn) deleteReceiverSide() error {
 			return nil
 		}
 		if proc == M_DELINFO {
-			if _, err := p.ReceiveString(); err != nil {
+			name, err := p.ReceiveString()
+			if err != nil {
 				return err
 			}
+			if onInfo != nil {
+				onInfo(name)
+			}
 		}
-		// status after DELINFO (or directly)
 		if err := p.waitBeforeRead(); err != nil {
 			return err
 		}
@@ -256,7 +253,6 @@ func (p *PacketConn) deleteReceiverSide() error {
 			return err
 		}
 		_ = status
-		// reaction: 0=Quit (cancel), 1=Ignore (default)
 		reaction := uint16(1)
 		if p.Ctx != nil && p.Ctx.Err() != nil {
 			reaction = 0
