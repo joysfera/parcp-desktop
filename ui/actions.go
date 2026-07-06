@@ -232,22 +232,37 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 	if active.remote && !params.CheckInfo {
 		return 0, 0, 0
 	}
-	for _, e := range entries {
-		if e.IsDir {
-			if active.remote {
-				f, b, dirs, _ := s.conn.GetFilesInfo(e.Name, params.ArchiveMode)
-				totalFiles += f
-				totalBytes += b
-				totalFolders += dirs
-			} else {
-				f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), params.ArchiveMode)
-				totalFiles += f
-				totalBytes += b
-				totalFolders += dirs
+	if active.remote {
+		ctx, cancel := context.WithCancel(context.Background())
+		dlg := NewTransferDialog(s.w, "Collecting info", "", cancel)
+		dlg.SetBarsVisible(false)
+		dlg.Show()
+		ch := make(chan struct{})
+		go func() {
+			for _, e := range entries {
+				if ctx.Err() != nil { break }
+				dlg.SetFileName(e.Name)
+				if e.IsDir {
+					f, b, dirs, _ := s.conn.GetFilesInfo(e.Name, params.ArchiveMode)
+					totalFiles += f; totalBytes += b; totalFolders += dirs
+				} else {
+					totalFiles++; totalBytes += e.Size
+				}
 			}
-		} else {
-			totalFiles++
-			totalBytes += e.Size
+			close(ch)
+		}()
+		<-ch
+		dlg.Hide()
+		cancel()
+		if ctx.Err() != nil { return 0, 0, 0 }
+	} else {
+		for _, e := range entries {
+			if e.IsDir {
+				f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), params.ArchiveMode)
+				totalFiles += f; totalBytes += b; totalFolders += dirs
+			} else {
+				totalFiles++; totalBytes += e.Size
+			}
 		}
 	}
 	if s.conn != nil {
@@ -545,54 +560,12 @@ func (s *AppState) deleteSelected() {
 		names = append(names, e.Name)
 	}
 	confirmMsg := "Delete file(s)?"
-	if s.cfg.Transfer.CheckInfo {
-		if active.remote {
-			ctx, cancel := context.WithCancel(context.Background())
-			dlg := NewTransferDialog(s.w, "Collecting info", fmt.Sprintf("%d items", len(names)), cancel)
-			dlg.SetBarsVisible(false)
-			dlg.Show()
-			ch := make(chan [2]int, 1)
-			go func() {
-				files, folders := 0, 0
-				for _, e := range entries {
-					if ctx.Err() != nil {
-						ch <- [2]int{0, 0}
-						return
-					}
-					dlg.SetFileName(e.Name)
-					if e.IsDir && s.conn != nil {
-						f, _, dirs, _ := s.conn.GetFilesInfo(e.Name, false)
-						files += f
-						folders += dirs
-					} else {
-						files++
-					}
-				}
-				ch <- [2]int{files, folders}
-			}()
-			res := <-ch
-			dlg.Hide()
-			if ctx.Err() != nil {
-				return
-			}
-			if res[0] > 0 || res[1] > 0 {
-				confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", res[0], res[1])
-			}
-		} else {
-			totalFiles, totalFolders := 0, 0
-			for _, e := range entries {
-				if e.IsDir {
-					f, _, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), false)
-					totalFiles += f
-					totalFolders += dirs
-				} else {
-					totalFiles++
-				}
-			}
-			if totalFiles > 0 || totalFolders > 0 {
-				confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", totalFiles, totalFolders)
-			}
-		}
+	_, totalFiles, totalFolders := s.collectInfo(active, entries, &protocol.Parameters{
+		CheckInfo:   s.cfg.Transfer.CheckInfo,
+		ArchiveMode: false,
+	})
+	if totalFiles > 0 || totalFolders > 0 {
+		confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", totalFiles, totalFolders)
 	}
 	doDelete := func() { s.doDeleteSelected(active, names) }
 	if s.cfg.Confirm.Delete {
