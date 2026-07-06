@@ -541,16 +541,11 @@ func (s *AppState) deleteSelected() {
 		return
 	}
 	var names []string
-	hasDirs := false
 	for _, e := range entries {
 		names = append(names, e.Name)
-		if e.IsDir {
-			hasDirs = true
-		}
 	}
-	needCount := s.cfg.Transfer.CheckInfo && hasDirs
-	confirmMsg := fmt.Sprintf("Delete %d file(s)?", len(names))
-	if needCount {
+	confirmMsg := "Delete file(s)?"
+	if s.cfg.Transfer.CheckInfo {
 		if active.remote {
 			ctx, cancel := context.WithCancel(context.Background())
 			dlg := NewTransferDialog(s.w, "Collecting info", fmt.Sprintf("%d items", len(names)), cancel)
@@ -566,7 +561,7 @@ func (s *AppState) deleteSelected() {
 					}
 					dlg.SetFileName(e.Name)
 					if e.IsDir && s.conn != nil {
-						f, _, dirs, _ := s.conn.GetFilesInfo(e.Name, s.cfg.Transfer.ArchiveMode)
+						f, _, dirs, _ := s.conn.GetFilesInfo(e.Name, false)
 						files += f
 						folders += dirs
 					} else {
@@ -587,7 +582,7 @@ func (s *AppState) deleteSelected() {
 			totalFiles, totalFolders := 0, 0
 			for _, e := range entries {
 				if e.IsDir {
-					f, _, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), s.cfg.Transfer.ArchiveMode)
+					f, _, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), false)
 					totalFiles += f
 					totalFolders += dirs
 				} else {
