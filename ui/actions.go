@@ -412,12 +412,8 @@ func (s *AppState) mkdirInActive() {
 	active := s.activePanel()
 	e := widget.NewEntry()
 	e.SetPlaceHolder("name")
-	content := container.NewVBox(widget.NewLabel("New directory name"), e)
-	dlg := dialog.NewCustomConfirm("MkDir", "Create", "Cancel", content, func(ok bool) {
-		if !ok {
-			return
-		}
-		name := e.Text
+
+	doMkdir := func(name string) {
 		if name == "" {
 			return
 		}
@@ -427,16 +423,31 @@ func (s *AppState) mkdirInActive() {
 			_ = os.Mkdir(filepath.Join(active.CurrentPath(), name), 0755)
 		}
 		s.refreshPanel(s.active)
-		// try to position cursor on the new name (best effort)
 		for i, en := range active.displayed {
 			if en.Name == name {
 				active.cursor = i
 				active.updateRows()
+				active.scrollToCursor()
 				break
 			}
 		}
+	}
+
+	content := container.NewVBox(widget.NewLabel("New directory name"), e)
+	dlg := dialog.NewCustomConfirm("MkDir", "Create", "Cancel", content, func(ok bool) {
+		if !ok {
+			return
+		}
+		doMkdir(e.Text)
 	}, s.w)
+
+	e.OnSubmitted = func(s string) {
+		doMkdir(s)
+		dlg.Hide()
+	}
+
 	dlg.Show()
+	s.w.Canvas().Focus(e)
 }
 
 func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameters, move bool) {
