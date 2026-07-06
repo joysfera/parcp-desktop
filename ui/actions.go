@@ -753,10 +753,34 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 		return
 	}
 	params := s.transferParams()
+
+	var totalFiles int
+	var totalBytes int64
+	for _, uri := range uris {
+		info, err := os.Stat(uri.Path())
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			f, b, _ := getLocalFilesInfo(uri.Path(), params.ArchiveMode)
+			totalFiles += f
+			totalBytes += b
+		} else {
+			totalFiles++
+			totalBytes += info.Size()
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, "Uploading", fmt.Sprintf("%d files", len(uris)), cancel)
+	dlg := NewTransferDialog(s.w, "Uploading", "", cancel)
+	dlg.SetTotalBytes(totalBytes)
 	dlg.Show()
 	s.conn.Ctx = ctx
+
+	onOpen := func(name string, size int64) {
+		dlg.SetFileName(name)
+	}
+
 	go func() {
 		defer func() {
 			dlg.Hide()
@@ -767,8 +791,17 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 			if ctx.Err() != nil {
 				return
 			}
-			if _, err := s.conn.SendFile(uri.Path(), filepath.Base(uri.Path()), params, nil, dlg.Update); err != nil {
-				dialog.ShowError(fmt.Errorf("upload %s failed: %w", filepath.Base(uri.Path()), err), s.w)
+			path := uri.Path()
+			name := filepath.Base(path)
+			info, _ := os.Stat(path)
+			var err error
+			if info != nil && info.IsDir() {
+				_, err = s.conn.SendDir(path, name, params, onOpen, dlg.Update)
+			} else {
+				_, err = s.conn.SendFile(path, name, params, onOpen, dlg.Update)
+			}
+			if err != nil {
+				dialog.ShowError(fmt.Errorf("upload %s failed: %w", name, err), s.w)
 				return
 			}
 		}
