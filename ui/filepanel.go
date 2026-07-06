@@ -82,6 +82,9 @@ type fileRow struct {
 	date        *widget.Label
 	onSingleTap func(int)
 	onDoubleTap func(int)
+	showSize    bool
+	showDate    bool
+	layout      *fileRowLayout
 }
 
 var _ fyne.DoubleTappable = (*fileRow)(nil)
@@ -96,6 +99,7 @@ func newFileRow(id int, entry protocol.DirEntry, onSingle, onDouble func(int)) *
 	dateL := widget.NewLabel("")
 	dateL.Alignment = fyne.TextAlignTrailing
 
+	lay := &fileRowLayout{showSize: true, showDate: true}
 	r := &fileRow{
 		id:          id,
 		bg:          canvas.NewRectangle(color.Transparent),
@@ -105,6 +109,9 @@ func newFileRow(id int, entry protocol.DirEntry, onSingle, onDouble func(int)) *
 		date:        dateL,
 		onSingleTap: onSingle,
 		onDoubleTap: onDouble,
+		showSize:    true,
+		showDate:    true,
+		layout:      lay,
 	}
 	r.ExtendBaseWidget(r)
 	return r
@@ -125,18 +132,25 @@ func (r *fileRow) DoubleTapped(ev *fyne.PointEvent) {
 func (r *fileRow) TappedSecondary(ev *fyne.PointEvent) {}
 
 func (r *fileRow) CreateRenderer() fyne.WidgetRenderer {
-	c := container.New(&fileRowLayout{}, r.bg, r.icon, r.name, r.size, r.date)
+	c := container.New(r.layout, r.bg, r.icon, r.name, r.size, r.date)
 	return widget.NewSimpleRenderer(c)
 }
 
-func (r *fileRow) update(id int, entry protocol.DirEntry, cursor int, selection map[int]bool, showSize, showDate bool, showCursor bool) {
+func (r *fileRow) update(id int, entry protocol.DirEntry, cursor int, selection map[int]bool, showSize, showDate bool, showCursor bool, maxNameLen int) {
 	r.id = id
+	r.showSize = showSize
+	r.showDate = showDate
+	r.layout.showSize = showSize
+	r.layout.showDate = showDate
 	if entry.IsDir {
 		r.icon.SetResource(theme.FolderIcon())
 	} else {
 		r.icon.SetResource(theme.FileIcon())
 	}
-	r.name.SetText(entry.Name)
+	if maxNameLen < 10 {
+		maxNameLen = 10
+	}
+	r.name.SetText(shortenName(entry.Name, maxNameLen))
 	if entry.IsDir {
 		r.size.SetText("<DIR>")
 	} else if showSize {
@@ -216,19 +230,36 @@ type FilePanel struct {
 	pathEdit    *widget.Entry
 	footerLabel *widget.Label
 	browsing    bool
+
+	nameColWidth float32
 }
 
-type fileRowLayout struct{}
+type fileRowLayout struct {
+	showSize bool
+	showDate bool
+}
 
 const (
-	iconColW  float32 = 24
-	sizeColW  float32 = 80
-	dateColW  float32 = 130
-	minNameW  float32 = 60
+	iconColW     float32 = 24
+	sizeColW     float32 = 80
+	dateColW     float32 = 130
+	minNameW     float32 = 60
+	avgCharWidth float32 = 7.5
 )
 
+func (f *fileRowLayout) effectiveColW() (sizeW, dateW float32) {
+	if f.showSize {
+		sizeW = sizeColW
+	}
+	if f.showDate {
+		dateW = dateColW
+	}
+	return
+}
+
 func (f *fileRowLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	w := iconColW + minNameW + sizeColW + dateColW
+	sizeW, dateW := f.effectiveColW()
+	w := iconColW + minNameW + sizeW + dateW
 	h := float32(0)
 	for _, o := range objects {
 		ch := o.MinSize().Height
@@ -251,7 +282,8 @@ func (f *fileRowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	objects[1].Move(fyne.NewPos(x, 0))
 	x += iconColW
 
-	nameW := size.Width - iconColW - sizeColW - dateColW
+	sizeW, dateW := f.effectiveColW()
+	nameW := size.Width - iconColW - sizeW - dateW
 	if nameW < minNameW {
 		nameW = minNameW
 	}
@@ -259,22 +291,23 @@ func (f *fileRowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	objects[2].Move(fyne.NewPos(x, 0))
 	x += nameW
 
-	objects[3].Resize(fyne.NewSize(sizeColW, size.Height))
+	objects[3].Resize(fyne.NewSize(sizeW, size.Height))
 	objects[3].Move(fyne.NewPos(x, 0))
-	x += sizeColW
+	x += sizeW
 
-	objects[4].Resize(fyne.NewSize(dateColW, size.Height))
+	objects[4].Resize(fyne.NewSize(dateW, size.Height))
 	objects[4].Move(fyne.NewPos(x, 0))
 }
 
 func NewFilePanel(remote bool) *FilePanel {
 	p := &FilePanel{
-		remote:    remote,
-		selection: make(map[int]bool),
-		sortBy:    SortName,
-		sortAsc:   true,
-		showSize:  true,
-		showDate:  true,
+		remote:       remote,
+		selection:    make(map[int]bool),
+		sortBy:       SortName,
+		sortAsc:      true,
+		showSize:     true,
+		showDate:     true,
+		nameColWidth: 300,
 	}
 
 	label := "Client"
@@ -321,8 +354,9 @@ func (p *FilePanel) buildRows() {
 		p.rowContent.Remove(last)
 		p.rows = p.rows[:len(p.rows)-1]
 	}
+	maxNameLen := int(p.nameColWidth / avgCharWidth)
 	for i, entry := range p.displayed {
-		p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor)
+		p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor, maxNameLen)
 	}
 	if p.scroll != nil {
 		p.scroll.Offset.Y = 0
@@ -360,12 +394,28 @@ func (p *FilePanel) handleDoubleTap(id int) {
 }
 
 func (p *FilePanel) updateRows() {
+	maxNameLen := int(p.nameColWidth / avgCharWidth)
 	for i, entry := range p.displayed {
 		if i < len(p.rows) {
-			p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor)
+			p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor, maxNameLen)
 		}
 	}
 	p.updateFooter()
+}
+
+func (p *FilePanel) Resize(size fyne.Size) {
+	p.BaseWidget.Resize(size)
+	nw := size.Width - iconColW
+	if p.showSize {
+		nw -= sizeColW
+	}
+	if p.showDate {
+		nw -= dateColW
+	}
+	if nw < minNameW {
+		nw = minNameW
+	}
+	p.nameColWidth = nw
 }
 
 func (p *FilePanel) scrollToCursor() {

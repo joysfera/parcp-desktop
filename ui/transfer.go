@@ -25,18 +25,26 @@ type TransferDialog struct {
 	totalBytes    int64 // g_bytes
 	bytesBefore   int64 // g_bytes_pos
 	mu            sync.Mutex
+	opLabel       string
 }
 
-func NewTransferDialog(parent fyne.Window, filename string, cancel context.CancelFunc) *TransferDialog {
+func newTruncLabel(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.Truncation = fyne.TextTruncateClip
+	return l
+}
+
+func NewTransferDialog(parent fyne.Window, opLabel, filename string, cancel context.CancelFunc) *TransferDialog {
 	t := &TransferDialog{
-		title:         widget.NewLabel(fmt.Sprintf("Transferring: %s", filename)),
+		title:         newTruncLabel(fmt.Sprintf("%s: %s", opLabel, filename)),
 		fileProgress:  widget.NewProgressBar(),
-		info:          widget.NewLabel("Starting..."),
+		info:          newTruncLabel("Starting..."),
 		totalTitle:    widget.NewLabel("Total progress:"),
 		totalProgress: widget.NewProgressBar(),
-		totalInfo:     widget.NewLabel(""),
+		totalInfo:     newTruncLabel(""),
 		cancel:        cancel,
 		startTime:     time.Now(),
+		opLabel:       opLabel,
 	}
 	content := container.NewVBox(
 		t.title,
@@ -57,8 +65,23 @@ func NewTransferDialog(parent fyne.Window, filename string, cancel context.Cance
 func (t *TransferDialog) Show() { t.dialog.Show() }
 func (t *TransferDialog) Hide() { t.dialog.Hide() }
 
+// 400px dialog width, minus "Copying: " ~50px, leaves ~350px
+// at ~7.5px/char ≈ 46 chars; 55 is a generous round ceiling.
+const maxDisplayName = 55
+
+// shortenName truncates a long name with "..." in the middle so both the
+// beginning and ending (extension) remain visible.
+func shortenName(name string, maxLen int) string {
+	if len(name) <= maxLen {
+		return name
+	}
+	left := (maxLen - 3 + 1) / 2
+	right := (maxLen - 3) / 2
+	return name[:left] + "..." + name[len(name)-right:]
+}
+
 func (t *TransferDialog) SetFileName(name string) {
-	t.title.SetText(fmt.Sprintf("Transferring: %s", name))
+	t.title.SetText(fmt.Sprintf("%s: %s", t.opLabel, shortenName(name, maxDisplayName)))
 	t.fileProgress.SetValue(0)
 	t.info.SetText("Starting...")
 }

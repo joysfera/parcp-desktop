@@ -238,7 +238,7 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 // Matches C's process_entries(okno, kopirovat/presouvat) (shell.c:787-851).
 func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, title string, move bool) {
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, title, cancel)
+	dlg := NewTransferDialog(s.w, title, "", cancel)
 	dlg.SetTotalBytes(s.collectInfo(active, entries, params))
 	dlg.Show()
 	s.conn.Ctx = ctx
@@ -296,7 +296,7 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 
 func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry) {
 	if active.remote && s.conn == nil { return }
-	s.doEntries(active, entries, s.transferParams(), "Copying...", false)
+	s.doEntries(active, entries, s.transferParams(), "Copying", false)
 }
 
 func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Parameters) {
@@ -304,7 +304,7 @@ func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Par
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, remoteName, cancel)
+	dlg := NewTransferDialog(s.w, "Uploading", remoteName, cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
 	go func() {
@@ -350,13 +350,13 @@ func (s *AppState) moveActiveToOther() {
 		dialog.ShowConfirm("Move", msg, func(ok bool) {
 			if ok {
 				if active.remote && s.conn == nil { return }
-				s.doEntries(active, entries, s.transferParams(), "Moving...", true)
+				s.doEntries(active, entries, s.transferParams(), "Moving", true)
 			}
 		}, s.w)
 		return
 	}
 	if active.remote && s.conn == nil { return }
-	s.doEntries(active, entries, s.transferParams(), "Moving...", true)
+	s.doEntries(active, entries, s.transferParams(), "Moving", true)
 }
 
 func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
@@ -393,7 +393,7 @@ func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Para
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, remoteName+"/", cancel)
+	dlg := NewTransferDialog(s.w, "Uploading", remoteName+"/", cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
 	go func() {
@@ -444,7 +444,7 @@ func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameter
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, name+"/", cancel)
+	dlg := NewTransferDialog(s.w, "Downloading", name+"/", cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
 	go func() {
@@ -463,7 +463,7 @@ func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, name, cancel)
+	dlg := NewTransferDialog(s.w, "Downloading", name, cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
 	go func() {
@@ -686,7 +686,7 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 	}
 	params := s.transferParams()
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, fmt.Sprintf("Uploading %d files", len(uris)), cancel)
+	dlg := NewTransferDialog(s.w, "Uploading", fmt.Sprintf("%d files", len(uris)), cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
 	go func() {
