@@ -21,6 +21,36 @@ func init() {
 	log.SetPrefix("parcp: ")
 }
 
+// showConfirm shows a confirmation dialog that responds to Enter (Yes) and Escape (No).
+func (s *AppState) showConfirm(title, message string, okFn func()) {
+	oldHandler := s.w.Canvas().OnTypedKey()
+	s.w.Canvas().Focus(nil)
+
+	dlg := dialog.NewConfirm(title, message, func(ok bool) {
+		s.w.Canvas().SetOnTypedKey(oldHandler)
+		s.w.Canvas().Focus(s.sink)
+		if ok {
+			okFn()
+		}
+	}, s.w)
+
+	s.w.Canvas().SetOnTypedKey(func(ev *fyne.KeyEvent) {
+		switch ev.Name {
+		case fyne.KeyReturn, fyne.KeyEnter:
+			s.w.Canvas().SetOnTypedKey(oldHandler)
+			s.w.Canvas().Focus(s.sink)
+			dlg.Hide()
+			okFn()
+		case fyne.KeyEscape:
+			s.w.Canvas().SetOnTypedKey(oldHandler)
+			s.w.Canvas().Focus(s.sink)
+			dlg.Hide()
+		}
+	})
+
+	dlg.Show()
+}
+
 func (s *AppState) showConnectDialog() {
 	devices := protocol.EnumerateUSB()
 	if len(devices) == 0 {
@@ -168,11 +198,9 @@ func (s *AppState) copyActiveToOther() {
 		if total > 0 {
 			msg = fmt.Sprintf("Copy %d items? (total size %s)", cnt, formatSize(total))
 		}
-		dialog.ShowConfirm("Copy", msg, func(ok bool) {
-			if ok {
-				s.doCopyEntries(active, entries)
-			}
-		}, s.w)
+		s.showConfirm("Copy", msg, func() {
+			s.doCopyEntries(active, entries)
+		})
 		return
 	}
 	s.doCopyEntries(active, entries)
@@ -347,12 +375,10 @@ func (s *AppState) moveActiveToOther() {
 		if total > 0 {
 			msg = fmt.Sprintf("Move %d items? (total size %s)", cnt, formatSize(total))
 		}
-		dialog.ShowConfirm("Move", msg, func(ok bool) {
-			if ok {
-				if active.remote && s.conn == nil { return }
-				s.doEntries(active, entries, s.transferParams(), "Moving", true)
-			}
-		}, s.w)
+		s.showConfirm("Move", msg, func() {
+			if active.remote && s.conn == nil { return }
+			s.doEntries(active, entries, s.transferParams(), "Moving", true)
+		})
 		return
 	}
 	if active.remote && s.conn == nil { return }
@@ -576,11 +602,7 @@ func (s *AppState) deleteSelected() {
 	}
 	doDelete := func() { s.doDeleteSelected(active, names) }
 	if s.cfg.Confirm.Delete {
-		dialog.ShowConfirm("Confirm Delete", confirmMsg, func(ok bool) {
-			if ok {
-				doDelete()
-			}
-		}, s.w)
+		s.showConfirm("Confirm Delete", confirmMsg, doDelete)
 		return
 	}
 	doDelete()
