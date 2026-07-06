@@ -452,6 +452,18 @@ func (p *FilePanel) scrollToCursor() {
 	p.scroll.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.Delta{DY: offY - targetY}})
 }
 
+// SetCursorByName positions the cursor on the first entry matching name.
+func (p *FilePanel) SetCursorByName(name string) {
+	for i, e := range p.displayed {
+		if e.Name == name {
+			p.cursor = i
+			p.updateRows()
+			p.scrollToCursor()
+			return
+		}
+	}
+}
+
 func (p *FilePanel) SetEntries(path string, entries []protocol.DirEntry) {
 	if path != p.path {
 		p.selection = make(map[int]bool)

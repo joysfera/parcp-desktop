@@ -462,14 +462,7 @@ func (s *AppState) mkdirInActive() {
 			_ = os.Mkdir(filepath.Join(active.CurrentPath(), name), 0755)
 		}
 		s.refreshPanel(s.active)
-		for i, en := range active.displayed {
-			if en.Name == name {
-				active.cursor = i
-				active.updateRows()
-				active.scrollToCursor()
-				break
-			}
-		}
+		active.SetCursorByName(name)
 	}
 
 	content := container.NewVBox(widget.NewLabel("New directory name"), e)

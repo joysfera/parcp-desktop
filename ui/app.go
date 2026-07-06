@@ -3,6 +3,7 @@ package ui
 import (
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -103,12 +104,20 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	}
 
 	state.left.onEnterDir = func(path string) {
+		curr := state.left.CurrentPath()
 		state.left.SetPath(path)
 		state.refreshPanel(0)
+		if filepath.Dir(curr) == path {
+			state.left.SetCursorByName(filepath.Base(curr))
+		}
 	}
 	state.right.onEnterDir = func(path string) {
 		if state.conn != nil {
+			curr := state.right.CurrentPath()
 			state.remoteListDir(path)
+			if filepath.Dir(curr) == path {
+				state.right.SetCursorByName(filepath.Base(curr))
+			}
 		}
 	}
 	state.left.onRefresh = func() { state.refreshPanel(0) }
