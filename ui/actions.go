@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -177,6 +178,30 @@ func (s *AppState) copyActiveToOther() {
 	s.doCopyEntries(active, entries)
 }
 
+// getLocalFilesInfo recursively counts files in a local path.
+// Matches C's process_files_rec with PROCESS_INFO (parcp.c:1827-1970).
+func getLocalFilesInfo(root string, archMode bool) (files int, bytes int64, folders int) {
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() == "." || d.Name() == ".." {
+			return nil
+		}
+		if path == root {
+			return nil // don't count root directory itself
+		}
+		if d.IsDir() {
+			folders++
+			return nil
+		}
+		info, err := d.Info()
+		if err == nil {
+			bytes += info.Size()
+			files++
+		}
+		return nil
+	})
+	return
+}
+
 func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry) {
 	srcIsRemote := active.remote
 	if srcIsRemote && s.conn == nil {
@@ -184,9 +209,32 @@ func (s *AppState) doCopyEntries(active *FilePanel, entries []protocol.DirEntry)
 	}
 	params := s.transferParams()
 
+	// === Collect info (like zjistit_kompletni_info in shell.c:853-864) ===
 	var totalBytes int64
-	for _, e := range entries {
-		if !e.IsDir { totalBytes += e.Size }
+	var totalFiles, totalFolders int
+	// Always pre-count for local source (cheap); for remote source only when CheckInfo is set.
+	if !srcIsRemote || params.CheckInfo {
+		for _, e := range entries {
+			if e.IsDir {
+				if srcIsRemote {
+					f, b, dirs, _ := s.conn.GetFilesInfo(e.Name, params.ArchiveMode)
+					totalFiles += f
+					totalBytes += b
+					totalFolders += dirs
+				} else {
+					f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), params.ArchiveMode)
+					totalFiles += f
+					totalBytes += b
+					totalFolders += dirs
+				}
+			} else {
+				totalFiles++
+				totalBytes += e.Size
+			}
+		}
+		if s.conn != nil {
+			s.conn.SendCollectedInfo(totalFiles, totalBytes, totalFolders)
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

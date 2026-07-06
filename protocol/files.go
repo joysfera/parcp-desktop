@@ -38,6 +38,60 @@ type DirEntry struct {
 
 type ProgressFunc func(bytesDone, bytesTotal int64)
 
+// GetFilesInfo sends M_GETINFO to the server and reads back recursive
+// file/folder/byte counts for the given mask.
+// Matches C's get_files_info(remote) (parcp.c:2084-2095).
+func (p *PacketConn) GetFilesInfo(mask string, archMode bool) (filesCount int, bytesTotal int64, foldersCount int, err error) {
+	if err := p.WriteWord(M_GETINFO); err != nil {
+		return 0, 0, 0, err
+	}
+	var arch uint16
+	if archMode {
+		arch = 1
+	}
+	if err := p.WriteWord(arch); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := p.SendString(mask); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := p.waitBeforeRead(); err != nil {
+		return 0, 0, 0, err
+	}
+	if _, err = p.ReadWord(); err != nil { // status (unused)
+		return 0, 0, 0, err
+	}
+	var f, fol uint32
+	if f, err = p.ReadLong(); err != nil {
+		return 0, 0, 0, err
+	}
+	if bytesTotal, err = p.ReadLong64(); err != nil {
+		return 0, 0, 0, err
+	}
+	if fol, err = p.ReadLong(); err != nil {
+		return 0, 0, 0, err
+	}
+	return int(f), bytesTotal, int(fol), nil
+}
+
+// SendCollectedInfo sends g_files/g_bytes/g_folders to the server via M_SENDFILESINFO.
+// Matches C's send_collected_info() (parcp.c:1508-1516).
+func (p *PacketConn) SendCollectedInfo(filesCount int, bytesTotal int64, foldersCount int) error {
+	if p.Features&FEATURE_SENDFILESINFO == 0 {
+		return nil
+	}
+	if err := p.WriteWord(M_SENDFILESINFO); err != nil {
+		return err
+	}
+	if err := p.WriteLong(uint32(filesCount)); err != nil {
+		return err
+	}
+	if err := p.WriteLong64(bytesTotal); err != nil {
+		return err
+	}
+	return p.WriteLong(uint32(foldersCount))
+}
+
 func (p *PacketConn) ListDir(path string) ([]DirEntry, string, error) {
 	// Obtain remote directory listing using the M_DIR command.
 	// We send empty parameters (empty file mask + 0), exactly as the C client
