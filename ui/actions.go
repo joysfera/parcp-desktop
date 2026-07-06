@@ -253,7 +253,6 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 		}()
 		<-ch
 		dlg.Hide()
-		cancel()
 		if ctx.Err() != nil { return 0, 0, 0 }
 	} else {
 		for _, e := range entries {
