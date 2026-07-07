@@ -158,7 +158,7 @@ func (s *AppState) doConnect(index int) {
 	s.refreshPanel(1)
 }
 
-func (s *AppState) disconnect() {
+func (s *AppState) quit() {
 	if s.transport != nil {
 		s.conn.WriteWord(protocol.M_QUIT)
 		s.transport.Close()
@@ -167,6 +167,7 @@ func (s *AppState) disconnect() {
 	}
 	s.connInfo = "Disconnected"
 	s.w.SetTitle("PARCP — USB File Transfer")
+	s.a.Quit()
 }
 
 func (s *AppState) copyActiveToOther() {
@@ -293,18 +294,20 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 			s.refresh()
 		}()
 		for _, e := range entries {
-			if ctx.Err() != nil { return }
-			if !e.IsDir {
-				onOpen(e.Name, e.Size)
+			if ctx.Err() != nil {
+				return
 			}
+			var err error
 			if e.IsDir {
 				if active.remote {
-					if err := s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update); err != nil {
+					err = s.conn.ReceiveDir(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update)
+					if err != nil {
 						dialog.ShowError(fmt.Errorf("download dir %s failed: %w", e.Name, err), s.w)
 						return
 					}
 				} else {
-					if _, err := s.conn.SendDir(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update); err != nil {
+					_, err = s.conn.SendDir(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update)
+					if err != nil {
 						dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", e.Name, err), s.w)
 						return
 					}
@@ -312,21 +315,23 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 						_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
 					}
 				}
-				continue
-			}
-			if active.remote {
-				if err := s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update); err != nil {
-					dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
-					return
-				}
 			} else {
-				transferred, err := s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update)
-				if err != nil {
-					dialog.ShowError(fmt.Errorf("upload %s failed: %w", e.Name, err), s.w)
-					return
-				}
-				if move && transferred {
-					_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
+				if active.remote {
+					err = s.conn.ReceiveFile(s.left.CurrentPath(), e.Name, params, move, onOpen, dlg.Update)
+					if err != nil {
+						dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
+						return
+					}
+				} else {
+					var transferred bool
+					transferred, err = s.conn.SendFile(filepath.Join(active.CurrentPath(), e.Name), e.Name, params, onOpen, dlg.Update)
+					if err != nil {
+						dialog.ShowError(fmt.Errorf("upload %s failed: %w", e.Name, err), s.w)
+						return
+					}
+					if move && transferred {
+						_ = os.Remove(filepath.Join(active.CurrentPath(), e.Name))
+					}
 				}
 			}
 		}
@@ -398,55 +403,6 @@ func (s *AppState) moveActiveToOther() {
 	s.doMoveEntries(active, entries, params, totalBytes)
 }
 
-func (s *AppState) downloadFile(name string, params *protocol.Parameters) {
-	if s.conn == nil {
-		return
-	}
-	localDir := s.cfg.Download.DefaultFolder
-	if s.cfg.Download.AlwaysAsk {
-		dlg := dialog.NewFolderOpen(func(uri fyne.ListableURI, err error) {
-			if err != nil || uri == nil {
-				return
-			}
-			localDir = uri.Path()
-			s.doDownload(name, localDir, params, false)
-		}, s.w)
-		dlg.Show()
-		return
-	}
-	s.doDownload(name, localDir, params, false)
-}
-
-// downloadTo downloads a remote file directly into the given localDir.
-// Used for two-panel copy (F5) so we take the destination from the other panel's CWD
-// without showing any file/folder picker dialogs.
-func (s *AppState) downloadTo(localDir, name string, params *protocol.Parameters, move bool) {
-	if s.conn == nil {
-		return
-	}
-	s.doDownload(name, localDir, params, move)
-}
-
-func (s *AppState) uploadDir(localPath, remoteName string, params *protocol.Parameters) {
-	if s.conn == nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, "Uploading", remoteName+"/", cancel)
-	dlg.Show()
-	s.conn.Ctx = ctx
-	go func() {
-		defer func() {
-			dlg.Hide()
-			s.conn.Ctx = nil
-			s.refreshPanel(1)
-		}()
-		if _, err := s.conn.SendDir(localPath, remoteName, params, nil, dlg.Update); err != nil {
-			dialog.ShowError(fmt.Errorf("upload dir %s failed: %w", remoteName, err), s.w)
-		}
-	}()
-}
-
 func (s *AppState) mkdirInActive() {
 	active := s.activePanel()
 	e := widget.NewEntry()
@@ -482,40 +438,36 @@ func (s *AppState) mkdirInActive() {
 	s.w.Canvas().Focus(e)
 }
 
-func (s *AppState) downloadDir(localDir, name string, params *protocol.Parameters, move bool) {
-	if s.conn == nil {
-		return
-	}
+func (s *AppState) doBatchDownload(entries []protocol.DirEntry, localDir string, params *protocol.Parameters, totalBytes int64) {
 	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, "Downloading", name+"/", cancel)
+	dlg := NewTransferDialog(s.w, "Downloading", "Starting...", cancel)
+	dlg.SetTotalBytes(totalBytes)
 	dlg.Show()
 	s.conn.Ctx = ctx
-	go func() {
-		defer func() {
-			dlg.Hide()
-			s.conn.Ctx = nil
-		}()
-		if err := s.conn.ReceiveDir(localDir, name, params, move, nil, dlg.Update); err != nil {
-			dialog.ShowError(fmt.Errorf("download dir %s failed: %w", name, err), s.w)
-		}
-	}()
-}
 
-func (s *AppState) doDownload(name, localDir string, params *protocol.Parameters, move bool) {
-	if s.conn == nil {
-		return
+	onOpen := func(name string, size int64) {
+		dlg.SetFileName(name)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	dlg := NewTransferDialog(s.w, "Downloading", name, cancel)
-	dlg.Show()
-	s.conn.Ctx = ctx
+
 	go func() {
 		defer func() {
 			dlg.Hide()
 			s.conn.Ctx = nil
 		}()
-		if err := s.conn.ReceiveFile(localDir, name, params, move, nil, dlg.Update); err != nil {
-			dialog.ShowError(fmt.Errorf("download %s failed: %w", name, err), s.w)
+		for _, e := range entries {
+			if ctx.Err() != nil {
+				return
+			}
+			var err error
+			if e.IsDir {
+				err = s.conn.ReceiveDir(localDir, e.Name, params, false, onOpen, dlg.Update)
+			} else {
+				err = s.conn.ReceiveFile(localDir, e.Name, params, false, onOpen, dlg.Update)
+			}
+			if err != nil {
+				dialog.ShowError(fmt.Errorf("download %s failed: %w", e.Name, err), s.w)
+				return
+			}
 		}
 	}()
 }
@@ -532,6 +484,35 @@ func (s *AppState) uploadFiles() {
 		localPath := reader.URI().Path()
 		params := s.transferParams()
 		s.uploadFile(localPath, filepath.Base(localPath), params)
+	}, s.w)
+	dlg.Show()
+}
+
+func (s *AppState) downloadSelected() {
+	if s.conn == nil {
+		dialog.ShowInformation("No Connection", "Not connected to a server.", s.w)
+		return
+	}
+	active := s.activePanel()
+	if !active.remote {
+		return
+	}
+	entries := active.SelectedEntries()
+	if len(entries) == 0 {
+		if cur := active.CursorEntry(); cur != nil && cur.Name != ".." {
+			entries = append(entries, *cur)
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	params := s.transferParams()
+	dlg := dialog.NewFolderOpen(func(uri fyne.ListableURI, err error) {
+		if err != nil || uri == nil {
+			return
+		}
+		totalBytes, _, _ := s.collectInfo(active, entries, params)
+		s.doBatchDownload(entries, uri.Path(), params, totalBytes)
 	}, s.w)
 	dlg.Show()
 }

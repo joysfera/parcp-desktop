@@ -169,7 +169,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Properties...", s.showPropertiesDialog),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Connect USB...", s.showConnectDialog),
-		fyne.NewMenuItem("Disconnect", s.disconnect),
+		fyne.NewMenuItem("Quit", s.quit),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Refresh\tCtrl+R", s.refresh),
 		fyne.NewMenuItemSeparator(),
@@ -196,12 +196,15 @@ func (s *AppState) Content() fyne.CanvasObject {
 
 	btnBar := container.NewHBox(
 		widget.NewButtonWithIcon("Connect", theme.ComputerIcon(), s.showConnectDialog),
-		widget.NewButtonWithIcon("Disconnect", theme.CancelIcon(), s.disconnect),
-		widget.NewButtonWithIcon("Upload", theme.UploadIcon(), s.uploadFiles),
-		widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther),
-		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
 		widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), s.refresh),
+		widget.NewButtonWithIcon("Upload", theme.UploadIcon(), s.uploadFiles),
+		widget.NewButtonWithIcon("Download", theme.DownloadIcon(), s.downloadSelected),
+		widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther),
+		widget.NewButtonWithIcon("Move", theme.ContentCutIcon(), s.moveActiveToOther),
+		widget.NewButtonWithIcon("MkDir", theme.FolderNewIcon(), s.mkdirInActive),
+		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
 		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showPropertiesDialog),
+		widget.NewButtonWithIcon("Quit", theme.CancelIcon(), s.quit),
 
 		widget.NewLabel(s.connInfo),
 	)
