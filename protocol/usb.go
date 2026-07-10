@@ -111,20 +111,6 @@ func OpenUSB(index int) (*USBTransport, error) {
 	return &USBTransport{dev: dev}, nil
 }
 
-func OpenUSBSerial(serial string) (*USBTransport, error) {
-	cserial := C.utf8_to_wstr(C.CString(serial))
-	if cserial == nil {
-		return nil, fmt.Errorf("failed to convert serial to wchar_t")
-	}
-	defer C.free(unsafe.Pointer(cserial))
-
-	dev := C.hid_open(C.ushort(VENDOR_ID), C.ushort(PRODUCT_ID), (*C.wchar_t)(unsafe.Pointer(cserial)))
-	if dev == nil {
-		return nil, fmt.Errorf("failed to open PARCP USB '%s'", serial)
-	}
-	return &USBTransport{dev: dev}, nil
-}
-
 // usb_send — matches C's usb_transmit_block:
 // retries up to ERROR_RETRIES times if usb_send returns fewer bytes than expected
 func (t *USBTransport) sendRaw(data []byte) error {
@@ -141,13 +127,6 @@ func (t *USBTransport) sendRaw(data []byte) error {
 		}
 	}
 	return fmt.Errorf("usb_send failed after %d attempts", errorRetries)
-}
-
-// clear_busy — matches C's parcpusb_command(0) + usb_receive_block for info packet
-func (t *USBTransport) clearBusy() {
-	hdr := []byte{0x07, 0x00}
-	t.sendRaw(hdr) // ignore error
-	t.recvRaw()    // ignore result, just consume the info packet
 }
 
 // GetBusy — matches C's get_busy: sends command 0x07, reads 6-byte info packet, returns BUSY (buf[3])

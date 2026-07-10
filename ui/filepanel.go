@@ -218,8 +218,6 @@ type FilePanel struct {
 	remoteSummary string
 
 	onEnterDir       func(string)
-	onOpenFile       func(string)
-	onRefresh        func()
 	onActivate       func()
 	onFocusRequested func()
 
@@ -229,7 +227,6 @@ type FilePanel struct {
 	titleHeader *panelHeaderWidget
 	pathEdit    *widget.Entry
 	footerLabel *widget.Label
-	browsing    bool
 
 	nameColWidth float32
 }
@@ -584,13 +581,9 @@ func (p *FilePanel) ActivateCurrent() {
 	if cur == nil {
 		return
 	}
-	if cur.IsDir {
-		if p.onEnterDir != nil {
-			target := filepath.Join(p.path, cur.Name)
-			p.onEnterDir(target)
-		}
-	} else if p.onOpenFile != nil {
-		p.onOpenFile(cur.Name)
+	if cur.IsDir && p.onEnterDir != nil {
+		target := filepath.Join(p.path, cur.Name)
+		p.onEnterDir(target)
 	}
 }
 
@@ -746,10 +739,6 @@ func (p *FilePanel) CursorEntry() *protocol.DirEntry {
 
 func (p *FilePanel) SetActive(active bool) {
 	p.titleHeader.SetActive(active)
-}
-
-func (p *FilePanel) IsActive() bool {
-	return p.titleHeader.active
 }
 
 func (p *FilePanel) CreateRenderer() fyne.WidgetRenderer {

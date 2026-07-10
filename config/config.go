@@ -98,7 +98,7 @@ func Default() *Config {
 	}
 }
 
-func Path() (string, error) {
+func path() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -112,7 +112,7 @@ func Path() (string, error) {
 
 func Load() (*Config, error) {
 	cfg := Default()
-	path, err := Path()
+	path, err := path()
 	if err != nil {
 		return cfg, nil
 	}
@@ -127,7 +127,7 @@ func Load() (*Config, error) {
 }
 
 func Save(cfg *Config) error {
-	path, err := Path()
+	path, err := path()
 	if err != nil {
 		return err
 	}

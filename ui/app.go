@@ -25,7 +25,6 @@ type AppState struct {
 	conn         *protocol.PacketConn
 	transport    protocol.Transport
 	cfg          *config.Config
-	connInfo     string
 	sink         *keySink
 	searchBuffer string
 	searchTimer  *time.Timer
@@ -120,8 +119,6 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 			}
 		}
 	}
-	state.left.onRefresh = func() { state.refreshPanel(0) }
-	state.right.onRefresh = func() { state.refreshPanel(1) }
 	state.left.onActivate = func() { state.setActivePanel(0) }
 	state.right.onActivate = func() { state.setActivePanel(1) }
 	state.left.onFocusRequested = func() { state.setActivePanel(0) }
@@ -205,8 +202,6 @@ func (s *AppState) Content() fyne.CanvasObject {
 		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
 		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showPropertiesDialog),
 		widget.NewButtonWithIcon("Quit", theme.CancelIcon(), s.quit),
-
-		widget.NewLabel(s.connInfo),
 	)
 
 	realUI := container.NewBorder(nil, btnBar, nil, nil, split)

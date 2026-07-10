@@ -145,7 +145,6 @@ func (s *AppState) doConnect(index int) {
 	}
 
 	s.w.SetTitle("PARCP — Connected")
-	s.connInfo = fmt.Sprintf("Connected: 0x%04x:0x%04x", protocol.VENDOR_ID, protocol.PRODUCT_ID)
 
 	// Get the actual remote starting path verbatim from the server using M_PWD.
 	// Do not issue M_CD here; just learn where we are and list it.
@@ -165,7 +164,6 @@ func (s *AppState) quit() {
 		s.transport = nil
 		s.conn = nil
 	}
-	s.connInfo = "Disconnected"
 	s.w.SetTitle("PARCP — USB File Transfer")
 	s.a.Quit()
 }
@@ -188,9 +186,10 @@ func (s *AppState) copyActiveToOther() {
 
 	params := s.transferParams()
 	var totalBytes int64
+	var totalFiles int
 	var msg string
 	if s.cfg.Transfer.CheckInfo {
-		totalBytes, totalFiles, _ := s.collectInfo(active, entries, params)
+		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params)
 		msg = fmt.Sprintf("Copy %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
 		msg = "Copy file(s)?"
@@ -204,7 +203,7 @@ func (s *AppState) copyActiveToOther() {
 
 // getLocalFilesInfo recursively counts files in a local path.
 // Matches C's process_files_rec with PROCESS_INFO (parcp.c:1827-1970).
-func getLocalFilesInfo(root string, archMode bool) (files int, bytes int64, folders int) {
+func getLocalFilesInfo(root string) (files int, bytes int64, folders int) {
 	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.Name() == "." || d.Name() == ".." {
 			return nil
@@ -258,7 +257,7 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 	} else {
 		for _, e := range entries {
 			if e.IsDir {
-				f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name), params.ArchiveMode)
+				f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name))
 				totalFiles += f; totalBytes += b; totalFolders += dirs
 			} else {
 				totalFiles++; totalBytes += e.Size
@@ -376,9 +375,10 @@ func (s *AppState) moveActiveToOther() {
 	}
 	params := s.transferParams()
 	var totalBytes int64
+	var totalFiles int
 	var msg string
 	if s.cfg.Transfer.CheckInfo {
-		totalBytes, totalFiles, _ := s.collectInfo(active, entries, params)
+		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params)
 		msg = fmt.Sprintf("Move %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
 		msg = "Move file(s)?"
@@ -540,7 +540,7 @@ func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
 				return
 			}
 		onInfo := dlg.SetFileName
-			if _, err := s.conn.DeleteFiles([]string{name}, false, onInfo); err != nil {
+			if _, err := s.conn.DeleteFiles([]string{name}, onInfo); err != nil {
 				if ctx.Err() == nil {
 					dialog.ShowError(fmt.Errorf("delete %s failed: %w", name, err), s.w)
 				}
@@ -701,7 +701,7 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 			continue
 		}
 		if info.IsDir() {
-			f, b, _ := getLocalFilesInfo(uri.Path(), params.ArchiveMode)
+			f, b, _ := getLocalFilesInfo(uri.Path())
 			totalFiles += f
 			totalBytes += b
 		} else {

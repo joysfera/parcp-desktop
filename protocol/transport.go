@@ -9,11 +9,7 @@ import (
 	"time"
 )
 
-var (
-	ErrTimeout       = errors.New("timeout")
-	ErrDisconnected  = errors.New("transport disconnected")
-	ErrUnexpectedCmd = errors.New("unexpected command")
-)
+var ErrDisconnected = errors.New("transport disconnected")
 
 type Transport interface {
 	Write(data []byte) (int, error)

@@ -6,13 +6,6 @@ import (
 	"time"
 )
 
-type Side int
-
-const (
-	SideClient Side = iota
-	SideServer
-)
-
 type Parameters struct {
 	CaseSensitive bool
 	ShowHidden    bool
@@ -29,7 +22,6 @@ type Parameters struct {
 
 	DirbufLines uint16
 	BlockSizeKB uint32
-	FileBuffers byte
 }
 
 func PackParameters(p *Parameters) uint16 {
@@ -62,18 +54,6 @@ func PackParameters(p *Parameters) uint16 {
 		v |= B_CHECKINFO
 	}
 	return v
-}
-
-func DefaultParameters() *Parameters {
-	return &Parameters{
-		Checksum:      true,
-		DirbufLines:   256,
-		BlockSizeKB:   50,
-		FileBuffers:   1,
-		OverOlder:     'S',
-		OverNewer:     'R',
-		SendSubdir:    true,
-	}
 }
 
 func ClientHandshake(p *PacketConn) error {
@@ -114,23 +94,6 @@ func ClientHandshake(p *PacketConn) error {
 	return nil
 }
 
-func ServerHandshake(p *PacketConn) error {
-	cmd, err := p.ReadWord()
-	if err != nil {
-		return fmt.Errorf("read hi: %w", err)
-	}
-	if cmd != HI_CLIENT {
-		return fmt.Errorf("expected HI_CLIENT (0x%04x), got 0x%04x", HI_CLIENT, cmd)
-	}
-	if err := p.WriteWord(HI_SERVER); err != nil {
-		return fmt.Errorf("send hi response: %w", err)
-	}
-	if err := p.WriteWord(PROTOKOL_VAL); err != nil {
-		return fmt.Errorf("send protocol version: %w", err)
-	}
-	return nil
-}
-
 func SendParameters(p *PacketConn, params *Parameters) error {
 	// C order: M_PARS, flags(word), buffer_len(long), dirbuf_lines(word), over(word)
 	if err := p.WriteWord(M_PARS); err != nil {
@@ -152,52 +115,6 @@ func SendParameters(p *PacketConn, params *Parameters) error {
 	return nil
 }
 
-func ReceiveParameters(p *PacketConn) (*Parameters, error) {
-	cmd, err := p.ReadWord()
-	if err != nil {
-		return nil, err
-	}
-	if cmd != M_PARS {
-		return nil, fmt.Errorf("expected M_PARS, got 0x%04x", cmd)
-	}
-	params := DefaultParameters()
-
-	flags, err := p.ReadWord()
-	if err != nil {
-		return nil, err
-	}
-	params.CaseSensitive = flags&B_CASE != 0
-	params.ShowHidden = flags&B_HIDDEN != 0
-	params.SendSubdir = flags&B_SUBDIR != 0
-	params.KeepTimestamp = flags&B_TIMESTAMP != 0
-	params.Checksum = flags&B_CHECKSUM != 0
-	params.KeepAttribs = flags&B_ATTRIBS != 0
-	params.ArchiveMode = flags&B_ARCH_MODE != 0
-	params.PreserveCase = flags&B_PRESERVE != 0
-	params.CheckInfo = flags&B_CHECKINFO != 0
-
-	blocksize, err := p.ReadLong()
-	if err != nil {
-		return nil, err
-	}
-	params.BlockSizeKB = blocksize / 2
-
-	dirbuf, err := p.ReadWord()
-	if err != nil {
-		return nil, err
-	}
-	params.DirbufLines = dirbuf
-
-	over, err := p.ReadWord()
-	if err != nil {
-		return nil, err
-	}
-	params.OverOlder = byte(over & 0xff)
-	params.OverNewer = byte((over >> 8) & 0xff)
-
-	return params, nil
-}
-
 func ExchangeFeaturesClient(p *PacketConn) (uint32, error) {
 	// C send_features(): write_word(M_EXCHANGE_FEATURES) → write_long(client_features) → read_long(result)
 	if err := p.WriteWord(M_EXCHANGE_FEATURES); err != nil {
@@ -208,20 +125,6 @@ func ExchangeFeaturesClient(p *PacketConn) (uint32, error) {
 	}
 	result, err := p.ReadLong()
 	if err != nil {
-		return 0, err
-	}
-	return result, nil
-}
-
-func ExchangeFeaturesServer(p *PacketConn) (uint32, error) {
-	// C receive_features(): read_long(client_features) → AND → write_long(result)
-	clientFeatures, err := p.ReadLong()
-	if err != nil {
-		return 0, err
-	}
-	serverFeatures := uint32(ALL_FEATURES)
-	result := clientFeatures & serverFeatures
-	if err := p.WriteLong(result); err != nil {
 		return 0, err
 	}
 	return result, nil

@@ -29,11 +29,10 @@ func (p *PacketConn) readFileSize() (int64, error) {
 }
 
 type DirEntry struct {
-	Name     string
-	Size     int64
-	IsDir    bool
-	Date     string
-	DateTime string
+	Name  string
+	Size  int64
+	IsDir bool
+	Date  string
 }
 
 type ProgressFunc func(bytesDone, bytesTotal int64)
@@ -207,7 +206,7 @@ func (p *PacketConn) MkDir(name string) error {
 	return nil
 }
 
-func (p *PacketConn) DeleteFiles(files []string, archMode bool, onInfo DeleteInfoFunc) (int, error) {
+func (p *PacketConn) DeleteFiles(files []string, onInfo DeleteInfoFunc) (int, error) {
 	count := 0
 	for _, f := range files {
 		if err := p.WriteWord(M_DEL); err != nil {
