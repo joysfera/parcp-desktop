@@ -145,6 +145,7 @@ func (s *AppState) doConnect(index int) {
 	}
 
 	s.w.SetTitle("PARCP — Connected")
+	s.updateButtonStates()
 
 	// Get the actual remote starting path verbatim from the server using M_PWD.
 	// Do not issue M_CD here; just learn where we are and list it.
@@ -158,6 +159,7 @@ func (s *AppState) doConnect(index int) {
 }
 
 func (s *AppState) quit() {
+	s.updateButtonStates()
 	if s.transport != nil {
 		s.conn.WriteWord(protocol.M_QUIT)
 		s.transport.Close()

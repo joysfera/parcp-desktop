@@ -28,6 +28,12 @@ type AppState struct {
 	sink         *keySink
 	searchBuffer string
 	searchTimer  *time.Timer
+
+	btnConnect  *widget.Button
+	btnUpload   *widget.Button
+	btnDownload *widget.Button
+	btnCopy     *widget.Button
+	btnMove     *widget.Button
 }
 
 type keySink struct {
@@ -191,18 +197,26 @@ func (s *AppState) Content() fyne.CanvasObject {
 	split := container.NewHSplit(s.left, s.right)
 	split.SetOffset(0.5)
 
+	s.btnConnect = widget.NewButtonWithIcon("Connect", theme.ComputerIcon(), s.showConnectDialog)
+	s.btnUpload = widget.NewButtonWithIcon("Upload", theme.UploadIcon(), s.uploadFiles)
+	s.btnDownload = widget.NewButtonWithIcon("Download", theme.DownloadIcon(), s.downloadSelected)
+	s.btnCopy = widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther)
+	s.btnMove = widget.NewButtonWithIcon("Move", theme.ContentCutIcon(), s.moveActiveToOther)
+
 	btnBar := container.NewHBox(
-		widget.NewButtonWithIcon("Connect", theme.ComputerIcon(), s.showConnectDialog),
+		s.btnConnect,
 		widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), s.refresh),
-		widget.NewButtonWithIcon("Upload", theme.UploadIcon(), s.uploadFiles),
-		widget.NewButtonWithIcon("Download", theme.DownloadIcon(), s.downloadSelected),
-		widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther),
-		widget.NewButtonWithIcon("Move", theme.ContentCutIcon(), s.moveActiveToOther),
+		s.btnUpload,
+		s.btnDownload,
+		s.btnCopy,
+		s.btnMove,
 		widget.NewButtonWithIcon("MkDir", theme.FolderNewIcon(), s.mkdirInActive),
 		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
 		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showPropertiesDialog),
 		widget.NewButtonWithIcon("Quit", theme.CancelIcon(), s.quit),
 	)
+
+	s.updateButtonStates()
 
 	realUI := container.NewBorder(nil, btnBar, nil, nil, split)
 	if s.sink == nil {
@@ -275,4 +289,21 @@ func (s *AppState) handleTypeAhead(r rune) {
 		s.searchBuffer = s.searchBuffer[:len(s.searchBuffer)-1]
 	}
 	s.searchTimer.Reset(1500 * time.Millisecond)
+}
+
+func (s *AppState) updateButtonStates() {
+	on := s.conn != nil
+	if on {
+		s.btnConnect.Disable()
+		s.btnUpload.Enable()
+		s.btnDownload.Enable()
+		s.btnCopy.Enable()
+		s.btnMove.Enable()
+	} else {
+		s.btnConnect.Enable()
+		s.btnUpload.Disable()
+		s.btnDownload.Disable()
+		s.btnCopy.Disable()
+		s.btnMove.Disable()
+	}
 }
