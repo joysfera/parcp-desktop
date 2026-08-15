@@ -136,7 +136,7 @@ func (r *fileRow) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(c)
 }
 
-func (r *fileRow) update(id int, entry protocol.DirEntry, cursor int, selection map[int]bool, showSize, showDate bool, showCursor bool, maxNameLen int) {
+func (r *fileRow) update(id int, entry protocol.DirEntry, cursor int, selection map[int]bool, showSize, showDate, showTime bool, showCursor bool, maxNameLen int) {
 	r.id = id
 	r.showSize = showSize
 	r.showDate = showDate
@@ -159,7 +159,11 @@ func (r *fileRow) update(id int, entry protocol.DirEntry, cursor int, selection 
 		r.size.SetText("")
 	}
 	if showDate {
-		r.date.SetText(entry.Date)
+		d := entry.Date
+		if !showTime && len(d) > 10 {
+			d = strings.TrimRight(d[:10], " ")
+		}
+		r.date.SetText(d)
 	} else {
 		r.date.SetText("")
 	}
@@ -213,6 +217,8 @@ type FilePanel struct {
 	sortAsc   bool
 	showSize  bool
 	showDate  bool
+	showTime  bool
+	sortCase  bool
 	remote     bool
 	showCursor bool
 	remoteSummary string
@@ -353,7 +359,7 @@ func (p *FilePanel) buildRows() {
 	}
 	maxNameLen := int(p.nameColWidth / avgCharWidth)
 	for i, entry := range p.displayed {
-		p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor, maxNameLen)
+		p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showTime, p.showCursor, maxNameLen)
 	}
 	if p.scroll != nil {
 		p.scroll.Offset.Y = 0
@@ -394,7 +400,7 @@ func (p *FilePanel) updateRows() {
 	maxNameLen := int(p.nameColWidth / avgCharWidth)
 	for i, entry := range p.displayed {
 		if i < len(p.rows) {
-			p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showCursor, maxNameLen)
+			p.rows[i].update(i, entry, p.cursor, p.selection, p.showSize, p.showDate, p.showTime, p.showCursor, maxNameLen)
 		}
 	}
 	p.updateFooter()
@@ -510,6 +516,12 @@ func (p *FilePanel) sortEntries() {
 		p.displayed = append(p.displayed[:parentIdx], p.displayed[parentIdx+1:]...)
 	}
 
+	less := func(a, b string) bool {
+		if p.sortCase {
+			return a < b
+		}
+		return strings.ToLower(a) < strings.ToLower(b)
+	}
 	sort.SliceStable(p.displayed, func(i, j int) bool {
 		a, b := &p.displayed[i], &p.displayed[j]
 		if a.IsDir != b.IsDir {
@@ -518,12 +530,12 @@ func (p *FilePanel) sortEntries() {
 		var cmp bool
 		switch p.sortBy {
 		case SortName:
-			cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+			cmp = less(a.Name, b.Name)
 		case SortExt:
 			extA := extKey(a.Name)
 			extB := extKey(b.Name)
 			if extA == extB {
-				cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+				cmp = less(a.Name, b.Name)
 			} else {
 				cmp = extA < extB
 			}
@@ -532,7 +544,7 @@ func (p *FilePanel) sortEntries() {
 		case SortDate:
 			cmp = a.Date < b.Date
 		default:
-			cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+			cmp = less(a.Name, b.Name)
 		}
 		if !p.sortAsc {
 			return !cmp

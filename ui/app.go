@@ -106,6 +106,8 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 		p.sortAsc = !cfg.UI.SortReverse
 		p.showSize = cfg.UI.ShowSize
 		p.showDate = cfg.UI.ShowDate
+		p.showTime = cfg.UI.ShowTime
+		p.sortCase = cfg.UI.SortCase
 	}
 
 	state.left.onEnterDir = func(path string) {

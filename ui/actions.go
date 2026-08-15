@@ -137,7 +137,7 @@ func (s *AppState) doConnect(index int) {
 	if params.OverNewer == 0 {
 		params.OverNewer = 'A'
 	}
-	params.SendSubdir = true   // C default _send_subdir=TRUE; required so server recurses into dirs on M_DEL (remote folder delete)
+	params.SendSubdir = s.cfg.Transfer.SendSubdir
 
 	log.Printf("sending parameters (blockSize=%dKB checksum=%v over=%c/%c subdir=%v)", params.BlockSizeKB, params.Checksum, params.OverOlder, params.OverNewer, params.SendSubdir)
 	if err := protocol.SendParameters(s.conn, params); err != nil {
@@ -608,7 +608,7 @@ func (s *AppState) transferParams() *protocol.Parameters {
 	return &protocol.Parameters{
 		CaseSensitive: s.cfg.Transfer.CaseSensitive,
 		ShowHidden:    s.cfg.UI.ShowHidden,
-		SendSubdir:    true,
+		SendSubdir:    s.cfg.Transfer.SendSubdir,
 		KeepTimestamp: s.cfg.Transfer.KeepTimestamp,
 		Checksum:      s.cfg.Transfer.Checksum,
 		KeepAttribs:   s.cfg.Transfer.KeepAttribs,

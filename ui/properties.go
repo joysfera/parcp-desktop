@@ -27,7 +27,10 @@ func (s *AppState) showPropertiesDialog() {
 	preserveCase := widget.NewCheck("Preserve case", func(v bool) { cfg.UI.PreserveCase = v })
 	preserveCase.SetChecked(cfg.UI.PreserveCase)
 
-	displayTab := container.NewVBox(showSize, showDate, showHidden, preserveCase)
+	showTime := widget.NewCheck("Show time", func(v bool) { cfg.UI.ShowTime = v })
+	showTime.SetChecked(cfg.UI.ShowTime)
+
+	displayTab := container.NewVBox(showSize, showDate, showTime, showHidden, preserveCase)
 
 	// --- Sorting tab ---
 	sortSelect := widget.NewSelect([]string{"Name", "Extension", "Date", "Size", "Unsorted"}, func(s string) {
@@ -61,7 +64,10 @@ func (s *AppState) showPropertiesDialog() {
 	sortReverse := widget.NewCheck("Reverse order", func(v bool) { cfg.UI.SortReverse = v })
 	sortReverse.SetChecked(cfg.UI.SortReverse)
 
-	sortingTab := container.NewVBox(sortSelect, sortReverse)
+	sortCase := widget.NewCheck("Case sensitive sort", func(v bool) { cfg.UI.SortCase = v })
+	sortCase.SetChecked(cfg.UI.SortCase)
+
+	sortingTab := container.NewVBox(sortSelect, sortReverse, sortCase)
 
 	// --- Transfer tab ---
 	blockSizeEntry := widget.NewEntry()
@@ -194,9 +200,11 @@ func (s *AppState) showPropertiesDialog() {
 		for _, p := range []*FilePanel{s.left, s.right} {
 			p.showSize = s.cfg.UI.ShowSize
 			p.showDate = s.cfg.UI.ShowDate
+			p.showTime = s.cfg.UI.ShowTime
 			p.sortAsc = !s.cfg.UI.SortReverse
 			p.sortBy = sortModeFromConfig(s.cfg.UI.SortMode)
-			p.updateRows()
+			p.sortCase = s.cfg.UI.SortCase
+			p.buildRows()
 			p.updateFooter()
 		}
 

@@ -1,63 +1,67 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/ini.v1"
 )
 
 type Config struct {
-	Connection ConnectionConfig `toml:"connection"`
-	Download   DownloadConfig   `toml:"download"`
-	Transfer   TransferConfig   `toml:"transfer"`
-	Confirm    ConfirmConfig    `toml:"confirm"`
-	UI         UIConfig         `toml:"ui"`
-	External   ExternalConfig   `toml:"external"`
+	Connection ConnectionConfig
+	Download   DownloadConfig
+	Transfer   TransferConfig
+	Confirm    ConfirmConfig
+	UI         UIConfig
+	External   ExternalConfig
 }
 
 type ConnectionConfig struct {
-	DefaultSerial string `toml:"default_serial"`
-	AutoConnect   bool   `toml:"auto_connect"`
+	DefaultSerial string
+	AutoConnect   bool
 }
 
 type DownloadConfig struct {
-	DefaultFolder string `toml:"default_folder"`
-	AlwaysAsk     bool   `toml:"always_ask"`
+	DefaultFolder string
+	AlwaysAsk     bool
 }
 
 type TransferConfig struct {
-	BlockSizeKB   uint32 `toml:"block_size_kb"`
-	DirbufLines   uint16 `toml:"dirbuf_lines"`
-	Checksum      bool   `toml:"checksum"`
-	KeepTimestamp bool   `toml:"keep_timestamp"`
-	KeepAttribs   bool   `toml:"keep_attribs"`
-	CaseSensitive bool   `toml:"case_sensitive"`
-	ArchiveMode   bool   `toml:"archive_mode"`
-	CheckInfo     bool   `toml:"check_info"`
-	OverOlder     byte   `toml:"over_older"`
-	OverNewer     byte   `toml:"over_newer"`
+	BlockSizeKB   uint32
+	DirbufLines   uint16
+	Checksum      bool
+	KeepTimestamp bool
+	KeepAttribs   bool
+	CaseSensitive bool
+	ArchiveMode   bool
+	CheckInfo     bool
+	OverOlder     byte
+	OverNewer     byte
+	SendSubdir    bool
 }
 
 type ExternalConfig struct {
-	ViewerPath string `toml:"viewer_path"`
-	EditorPath string `toml:"editor_path"`
-	TempPath   string `toml:"temp_path"`
+	ViewerPath string
+	EditorPath string
+	TempPath   string
 }
 
 type ConfirmConfig struct {
-	Copy   bool `toml:"copy"`
-	Move   bool `toml:"move"`
-	Delete bool `toml:"delete"`
+	Copy   bool
+	Move   bool
+	Delete bool
 }
 
 type UIConfig struct {
-	ShowHidden   bool   `toml:"show_hidden"`
-	ShowSize     bool   `toml:"show_size"`
-	ShowDate     bool   `toml:"show_date"`
-	PreserveCase bool   `toml:"preserve_case"`
-	SortMode     string `toml:"sort_mode"`
-	SortReverse  bool   `toml:"sort_reverse"`
+	ShowHidden   bool
+	ShowSize     bool
+	ShowDate     bool
+	ShowTime     bool
+	PreserveCase bool
+	SortMode     string
+	SortReverse  bool
+	SortCase     bool
 }
 
 func Default() *Config {
@@ -80,6 +84,7 @@ func Default() *Config {
 			CheckInfo:     false,
 			OverOlder:     'R',
 			OverNewer:     'A',
+			SendSubdir:    true,
 		},
 		Confirm: ConfirmConfig{
 			Copy:   true,
@@ -90,50 +95,192 @@ func Default() *Config {
 			ShowHidden:   false,
 			ShowSize:     true,
 			ShowDate:     true,
+			ShowTime:     false,
 			PreserveCase: true,
 			SortMode:     "name",
 			SortReverse:  false,
+			SortCase:     false,
 		},
 		External: ExternalConfig{},
 	}
 }
 
-func path() (string, error) {
+func legacyPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", err
+		return "parcp.cfg"
 	}
 	dir := filepath.Join(home, ".config", "parcp-go")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "config.toml"), nil
+	os.MkdirAll(dir, 0755)
+	return filepath.Join(dir, "parcp.cfg")
 }
 
 func Load() (*Config, error) {
 	cfg := Default()
-	path, err := path()
+	p := legacyPath()
+	f, err := ini.Load(p)
+	if err != nil {
+		f, err = ini.Load("parcp.cfg")
+	}
 	if err != nil {
 		return cfg, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, nil
-	}
-	if err := toml.Unmarshal(data, cfg); err != nil {
-		return cfg, err
-	}
+	readPARCP(f, cfg)
+	readSHELL(f, cfg)
 	return cfg, nil
 }
 
 func Save(cfg *Config) error {
-	path, err := path()
+	f := ini.Empty()
+	writePARCP(f, cfg)
+	writeSHELL(f, cfg)
+	return f.SaveTo(legacyPath())
+}
+
+// --- [PARCP] section ---
+
+func readPARCP(f *ini.File, cfg *Config) {
+	sec, err := f.GetSection("PARCP")
 	if err != nil {
-		return err
+		return
 	}
-	data, err := toml.Marshal(cfg)
+	cfg.Transfer.CaseSensitive = sec.Key("CaseSensitive").MustBool(cfg.Transfer.CaseSensitive)
+	cfg.UI.ShowHidden = sec.Key("ShowHidden").MustBool(cfg.UI.ShowHidden)
+	cfg.UI.PreserveCase = sec.Key("PreserveCase").MustBool(cfg.UI.PreserveCase)
+	cfg.Transfer.OverOlder = cchar(sec.Key("OverOlder"), cfg.Transfer.OverOlder)
+	cfg.Transfer.OverNewer = cchar(sec.Key("OverNewer"), cfg.Transfer.OverNewer)
+	cfg.Transfer.KeepTimestamp = sec.Key("KeepTimeStamp").MustBool(cfg.Transfer.KeepTimestamp)
+	cfg.Transfer.KeepAttribs = sec.Key("KeepAttribs").MustBool(cfg.Transfer.KeepAttribs)
+	cfg.Transfer.Checksum = sec.Key("CRC").MustBool(cfg.Transfer.Checksum)
+	cfg.Transfer.BlockSizeKB = uint32(sec.Key("BlockSize").MustUint64(uint64(cfg.Transfer.BlockSizeKB)))
+	cfg.Transfer.DirbufLines = uint16(sec.Key("DirectoryLines").MustUint64(uint64(cfg.Transfer.DirbufLines)))
+	cfg.Transfer.ArchiveMode = sec.Key("ArchiveMode").MustBool(cfg.Transfer.ArchiveMode)
+	cfg.Transfer.CheckInfo = sec.Key("CollectInfo").MustBool(cfg.Transfer.CheckInfo)
+	cfg.Connection.DefaultSerial = sec.Key("UsbSerial").String()
+	cfg.Transfer.SendSubdir = sec.Key("ProcessSubDir").MustBool(cfg.Transfer.SendSubdir)
+	cfg.UI.SortCase = sec.Key("SortCase").MustBool(cfg.UI.SortCase)
+	if v := sec.Key("DirSort").String(); v != "" {
+		cfg.UI.SortMode, cfg.UI.SortReverse = sortModeFromC(byte(v[0]))
+	}
+}
+
+func writePARCP(f *ini.File, cfg *Config) {
+	sec, _ := f.NewSection("PARCP")
+	b := func(v bool) string {
+		if v { return "Yes" }
+		return "No"
+	}
+	sec.NewKey("FastRoutines", b(true))
+	sec.NewKey("ProcessSubDir", b(cfg.Transfer.SendSubdir))
+	sec.NewKey("CaseSensitive", b(cfg.Transfer.CaseSensitive))
+	sec.NewKey("PreserveCase", b(cfg.UI.PreserveCase))
+	sec.NewKey("ShowHidden", b(cfg.UI.ShowHidden))
+	sec.NewKey("OverOlder", string([]byte{cfg.Transfer.OverOlder}))
+	sec.NewKey("OverNewer", string([]byte{cfg.Transfer.OverNewer}))
+	sec.NewKey("KeepTimeStamp", b(cfg.Transfer.KeepTimestamp))
+	sec.NewKey("KeepAttribs", b(cfg.Transfer.KeepAttribs))
+	sec.NewKey("HashMark", b(true))
+	sec.NewKey("QuitAfterDrop", b(true))
+	sec.NewKey("CRC", b(cfg.Transfer.Checksum))
+	sec.NewKey("BlockSize", fmt.Sprint(cfg.Transfer.BlockSizeKB))
+	sec.NewKey("DirectoryLines", fmt.Sprint(cfg.Transfer.DirbufLines))
+	sec.NewKey("FileBuffers", "1")
+	sec.NewKey("Timeout", "60")
+	sec.NewKey("DirSort", string([]byte{sortModeToC(cfg.UI.SortMode, cfg.UI.SortReverse)}))
+	sec.NewKey("SortCase", b(cfg.UI.SortCase))
+	sec.NewKey("ArchiveMode", b(cfg.Transfer.ArchiveMode))
+	sec.NewKey("CollectInfo", b(cfg.Transfer.CheckInfo))
+	if cfg.Connection.DefaultSerial != "" {
+		sec.NewKey("UsbSerial", cfg.Connection.DefaultSerial)
+	}
+}
+
+// --- [PARSHELL] section ---
+
+func readSHELL(f *ini.File, cfg *Config) {
+	sec, err := f.GetSection("PARSHELL")
 	if err != nil {
-		return err
+		return
 	}
-	return os.WriteFile(path, data, 0644)
+	cfg.UI.ShowSize = sec.Key("ShowSize").MustBool(cfg.UI.ShowSize)
+	cfg.UI.ShowDate = sec.Key("ShowDate").MustBool(cfg.UI.ShowDate)
+	cfg.UI.ShowTime = sec.Key("ShowTime").MustBool(cfg.UI.ShowTime)
+	cfg.Confirm.Copy = sec.Key("ConfirmCopy").MustBool(cfg.Confirm.Copy)
+	cfg.Confirm.Move = sec.Key("ConfirmMove").MustBool(cfg.Confirm.Move)
+	cfg.Confirm.Delete = sec.Key("ConfirmDelete").MustBool(cfg.Confirm.Delete)
+	cfg.External.ViewerPath = sec.Key("Viewer").String()
+	cfg.External.EditorPath = sec.Key("Editor").String()
+	cfg.External.TempPath = sec.Key("TempDir").String()
+}
+
+func writeSHELL(f *ini.File, cfg *Config) {
+	sec, _ := f.NewSection("PARSHELL")
+	b := func(v bool) string {
+		if v { return "Yes" }
+		return "No"
+	}
+	sec.NewKey("ShowSize", b(cfg.UI.ShowSize))
+	sec.NewKey("ShowDate", b(cfg.UI.ShowDate))
+	sec.NewKey("ShowTime", b(cfg.UI.ShowTime))
+	sec.NewKey("ConfirmCopy", b(cfg.Confirm.Copy))
+	sec.NewKey("ConfirmMove", b(cfg.Confirm.Move))
+	sec.NewKey("ConfirmDelete", b(cfg.Confirm.Delete))
+	if cfg.External.ViewerPath != "" {
+		sec.NewKey("Viewer", cfg.External.ViewerPath)
+	}
+	if cfg.External.EditorPath != "" {
+		sec.NewKey("Editor", cfg.External.EditorPath)
+	}
+	if cfg.External.TempPath != "" {
+		sec.NewKey("TempDir", cfg.External.TempPath)
+	}
+}
+
+// --- helpers ---
+
+func cchar(k *ini.Key, def byte) byte {
+	s := k.String()
+	if s == "" {
+		return def
+	}
+	return s[0]
+}
+
+func sortModeFromC(c byte) (mode string, reverse bool) {
+	switch {
+	case c == 'N' || c == 'n':
+		mode = "name"
+	case c == 'E' || c == 'e':
+		mode = "ext"
+	case c == 'S' || c == 's':
+		mode = "size"
+	case c == 'D' || c == 'd':
+		mode = "date"
+	default:
+		return "name", false
+	}
+	if c >= 'a' && c <= 'z' {
+		reverse = true
+	}
+	return
+}
+
+func sortModeToC(mode string, reverse bool) byte {
+	var c byte
+	switch mode {
+	case "ext":
+		c = 'E'
+	case "size":
+		c = 'S'
+	case "date":
+		c = 'D'
+	case "unsorted":
+		return 'U'
+	default:
+		c = 'N'
+	}
+	if reverse {
+		c += 'a' - 'A'
+	}
+	return c
 }
