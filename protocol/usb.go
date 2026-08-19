@@ -212,7 +212,11 @@ func (t *USBTransport) Write(data []byte) (int, error) {
 	if lbl > remaining {
 		lbl = remaining
 	}
-	if err := t.sendWriteSetup(n, data[offset:offset+lbl]); err != nil {
+	sendLen := USB_BLOCK_SIZE
+	if sendLen > remaining {
+		sendLen = remaining
+	}
+	if err := t.sendWriteSetup(n, data[offset:offset+sendLen]); err != nil {
 		return 0, err
 	}
 	offset += lbl
