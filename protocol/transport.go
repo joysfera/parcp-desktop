@@ -5,8 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
-	"time"
+	"runtime"
 )
 
 var ErrDisconnected = errors.New("transport disconnected")
@@ -47,23 +46,27 @@ func (p *PacketConn) WriteWord(v uint16) error {
 // client==TRUE (PARCP_SERVER undefined, STANDALONE undefined, etc).
 //
 // C (parcp.c, wait_before_read):
-//   SET_INPUT;
-//   DPRINT("wait_before_read()\n");
-//   if (client) {
-//     /* we must put the STROBE low to allow server to send us data */
-//     STROBE_LOW;
-//   }
-//   while (IS_READY) {
-//     if (stop_waiting()) errexit(...);
-//   }
-//   DPRINT("STROBE and BUSY are both LOW now\n");
-//   // then the read_xxx()
+//
+//	SET_INPUT;
+//	DPRINT("wait_before_read()\n");
+//	if (client) {
+//	  /* we must put the STROBE low to allow server to send us data */
+//	  STROBE_LOW;
+//	}
+//	while (IS_READY) {
+//	  if (stop_waiting()) errexit(...);
+//	}
+//	DPRINT("STROBE and BUSY are both LOW now\n");
+//	// then the read_xxx()
 //
 // USB emulation (parcp-usb.c + parcplow.c client path):
-//   The signals are set via feature reports (SetModeInput, SetStrobeLow).
-//   IS_READY is emulated by GetBusy().
-//   We must do the equivalent of the while(IS_READY) busy-wait by polling
-//   until !GetBusy().
+//
+//	The signals are set via feature reports (SetModeInput, SetStrobeLow).
+//	IS_READY is emulated by GetBusy().
+//	We must do the equivalent of the while(IS_READY) busy-wait by polling
+//	until !GetBusy().
+//
+// We use runtime.Gosched() (no artificial time delay inside the loop).
 func (p *PacketConn) waitBeforeRead() error {
 	if s, ok := p.T.(TransportSetup); ok {
 		s.SetModeInput()
@@ -76,12 +79,11 @@ func (p *PacketConn) waitBeforeRead() error {
 				// STROBE and BUSY are both LOW now
 				return nil
 			}
+			runtime.Gosched()
 		} else {
 			// fallback for non-busy-query transport
-			time.Sleep(100 * time.Microsecond)
 			return nil
 		}
-		time.Sleep(100 * time.Microsecond)
 	}
 }
 
@@ -189,42 +191,4 @@ func (p *PacketConn) ReadBlock(data []byte) error {
 	return p.T.ReadAll(data)
 }
 
-func (p *PacketConn) SendBlockWithOffset(data []byte, offset int64) error {
-	var hdr [4]byte
-	hdr[0] = 0x08
-	hdr[1] = byte(offset >> 16)
-	hdr[2] = byte(offset >> 8)
-	hdr[3] = byte(offset)
-	n := len(data)
-	if n > USB_BLOCK_SIZE {
-		n = USB_BLOCK_SIZE
-	}
-	buf := make([]byte, 4+n)
-	buf[0] = 0x08
-	buf[1] = byte(offset >> 16)
-	buf[2] = byte(offset >> 8)
-	buf[3] = byte(offset)
-	copy(buf[4:], data[:n])
-	_, err := p.T.Write(buf)
-	return err
-}
 
-func (p *PacketConn) RecvBlockWithOffset(data []byte, offset int64) (int, error) {
-	var hdr [4]byte
-	_, err := io.ReadFull(p.T, hdr[:])
-	if err != nil {
-		return 0, err
-	}
-	n := int(hdr[0])
-	buf := make([]byte, n)
-	_, err = io.ReadFull(p.T, buf)
-	if err != nil {
-		return 0, err
-	}
-	recvOff := (int64(hdr[1]) << 16) | (int64(hdr[2]) << 8) | int64(hdr[3])
-	if recvOff != offset {
-		return 0, fmt.Errorf("offset mismatch: expected %d, got %d", offset, recvOff)
-	}
-	copy(data[:n], buf)
-	return n, nil
-}
