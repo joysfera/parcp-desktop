@@ -71,7 +71,7 @@ func (p *PacketConn) GetFilesInfo(mask string, archMode bool) (filesCount int, b
 	if f, err = p.ReadLong(); err != nil {
 		return 0, 0, 0, err
 	}
-	if bytesTotal, err = p.ReadLong64(); err != nil {
+	if bytesTotal, err = p.readFileSize(); err != nil {
 		return 0, 0, 0, err
 	}
 	if fol, err = p.ReadLong(); err != nil {
@@ -92,7 +92,7 @@ func (p *PacketConn) SendCollectedInfo(filesCount int, bytesTotal int64, folders
 	if err := p.WriteLong(uint32(filesCount)); err != nil {
 		return err
 	}
-	if err := p.WriteLong64(bytesTotal); err != nil {
+	if err := p.writeFileSize(bytesTotal); err != nil {
 		return err
 	}
 	return p.WriteLong(uint32(foldersCount))
@@ -105,6 +105,8 @@ func (p *PacketConn) ListDir(path string) ([]DirEntry, string, error) {
 	//     write_word(M_DIR);
 	//     send_string("");   /* filemask */
 	//     write_word(0);
+	//     wait_before_read();
+	//     receive_string(...);
 	// The server lists whatever its current working directory is
 	// (the CWD is established at connect time or by prior M_CD).
 	// We do NOT send the directory path here; the path is only used
@@ -116,6 +118,9 @@ func (p *PacketConn) ListDir(path string) ([]DirEntry, string, error) {
 		return nil, "", err
 	}
 	if err := p.WriteWord(0); err != nil {
+		return nil, "", err
+	}
+	if err := p.waitBeforeRead(); err != nil {
 		return nil, "", err
 	}
 	raw, err := p.ReceiveString()
@@ -382,7 +387,7 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 			}
 
 			acked := false
-			for attempt := 0; attempt < 3 && !acked; attempt++ {
+			for attempt := 0; attempt < 4 && !acked; attempt++ {
 				if err := p.WriteBlock(block); err != nil {
 					return false, err
 				}
@@ -614,7 +619,7 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 			}
 
 			acked := false
-			for attempt := 0; attempt < 3 && !acked; attempt++ {
+			for attempt := 0; attempt < 4 && !acked; attempt++ {
 				if err := p.ReadBlock(buf[:toRead]); err != nil {
 					return err
 				}
@@ -793,9 +798,12 @@ func (p *PacketConn) ReceiveDir(localDir, remoteName string, params *Parameters,
 			if err != nil {
 				return err
 			}
-			clean := strings.TrimLeft(dname, "./")
-			if remoteName != "" && strings.HasPrefix(clean, remoteName+"/") {
-				clean = strings.TrimPrefix(clean, remoteName+"/")
+			clean := stripLeadingDir(dname, remoteName)
+			if clean == "" {
+				if p.Features&FEATURE_MKDIR_STATUS != 0 {
+					_ = p.WriteWord(M_OK)
+				}
+				continue
 			}
 			full := filepath.Join(targetBase, clean)
 			full = strings.TrimRight(full, `/\`)
