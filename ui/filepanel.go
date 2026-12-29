@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -830,11 +829,7 @@ func (p *FilePanel) freeSpace() int64 {
 	if p.remote {
 		return -1 // no protocol to obtain it; rely on the summary line inside the M_DIR payload
 	}
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(p.path, &stat); err != nil {
-		return -1
-	}
-	return int64(stat.Bavail) * int64(stat.Bsize)
+	return diskFree(p.path)
 }
 
 func ListLocalDir(path string) ([]protocol.DirEntry, error) {

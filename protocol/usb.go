@@ -1,9 +1,8 @@
 package protocol
 
 /*
-#cgo pkg-config: hidapi-hidraw
-#cgo windows LDFLAGS: -lhidapi
-#cgo darwin LDFLAGS: -lhidapi
+#cgo linux pkg-config: hidapi-hidraw
+#cgo !linux pkg-config: hidapi
 
 #include <hidapi.h>
 #include <stdlib.h>
