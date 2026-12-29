@@ -57,9 +57,9 @@ ldflags="-s -w"
 # Test programs do not contain the Fyne driver, which otherwise brings in some
 # of the system libraries that the static HIDAPI needs.
 case $os in
-	linux) test_ldflags="-extldflags=-ludev" ;;
-	macos) test_ldflags="'-extldflags=-framework IOKit -framework CoreFoundation -framework AppKit'" ;;
-	windows) test_ldflags="" ;;
+	linux) test_ldflags="$ldflags -extldflags=-ludev" ;;
+	macos) test_ldflags="$ldflags '-extldflags=-framework IOKit -framework CoreFoundation -framework AppKit'" ;;
+	windows) test_ldflags="$ldflags" ;;
 esac
 
 go vet ./...
