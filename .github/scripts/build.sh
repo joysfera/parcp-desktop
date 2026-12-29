@@ -65,6 +65,7 @@ case $os in
 		go build -ldflags "$ldflags -extldflags=-ludev" \
 			-o "$work/$name/parcp-go" .
 		ldd "$work/$name/parcp-go"
+		install -m 644 linux/60-parcp-usb.rules "$work/$name/"
 		tar -C "$work" -czf "out/$name.tar.gz" "$name"
 		;;
 

@@ -1,0 +1,10 @@
+# Lets regular users access PARCP-USB. Install it with:
+#
+#   sudo cp 60-parcp-usb.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+#   sudo udevadm trigger
+
+# parcp-go
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="204f", MODE="0666"
+# the original PARCP
+SUBSYSTEM=="usb", ATTR{idVendor}=="03eb", ATTR{idProduct}=="204f", MODE="0666"
