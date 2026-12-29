@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Build parcp-go for the system this runs on and pack it into out/.
+# Build PARCP Desktop for the system this runs on and pack it into out/.
 # Runs on Linux, macOS (universal binary) and Windows (MSYS2 UCRT64 shell).
 #
 # HIDAPI is compiled from source and linked statically, so that the result
@@ -59,25 +59,25 @@ go test ./...
 
 case $os in
 	linux)
-		name=parcp-go-$VERSION-linux-$(uname -m)
+		name=parcp-desktop-$VERSION-linux-$(uname -m)
 		mkdir "$work/$name"
 		# the static HIDAPI needs libudev, after it on the command line
 		go build -ldflags "$ldflags -extldflags=-ludev" \
-			-o "$work/$name/parcp-go" .
-		ldd "$work/$name/parcp-go"
+			-o "$work/$name/parcp-desktop" .
+		ldd "$work/$name/parcp-desktop"
 		install -m 644 linux/60-parcp-usb.rules "$work/$name/"
 		tar -C "$work" -czf "out/$name.tar.gz" "$name"
 		;;
 
 	macos)
-		app="$work/PARCP.app"
+		app="$work/PARCP Desktop.app"
 		mkdir -p "$app/Contents/MacOS"
 		for arch in arm64 amd64; do
 			GOARCH=$arch go build -ldflags "$ldflags" \
-				-o "$work/parcp-go-$arch" .
+				-o "$work/parcp-desktop-$arch" .
 		done
-		lipo -create -output "$app/Contents/MacOS/parcp-go" \
-			"$work/parcp-go-arm64" "$work/parcp-go-amd64"
+		lipo -create -output "$app/Contents/MacOS/parcp-desktop" \
+			"$work/parcp-desktop-arm64" "$work/parcp-desktop-amd64"
 		number=${VERSION%%-*}
 		[ "$number" = snapshot ] && number=0.0.0
 		cat > "$app/Contents/Info.plist" <<EOF
@@ -85,9 +85,9 @@ case $os in
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>PARCP</string>
-	<key>CFBundleIdentifier</key><string>com.parcp.parcp-go</string>
-	<key>CFBundleExecutable</key><string>parcp-go</string>
+	<key>CFBundleName</key><string>PARCP Desktop</string>
+	<key>CFBundleIdentifier</key><string>com.parcp.parcp-desktop</string>
+	<key>CFBundleExecutable</key><string>parcp-desktop</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$number</string>
 	<key>CFBundleVersion</key><string>$number</string>
@@ -100,18 +100,18 @@ EOF
 		# ad-hoc signature: Apple Silicon refuses to run unsigned code
 		codesign --force --sign - "$app"
 		codesign --verify --strict "$app"
-		lipo -info "$app/Contents/MacOS/parcp-go"
-		otool -L "$app/Contents/MacOS/parcp-go"
-		ditto -c -k --keepParent "$app" "out/parcp-go-$VERSION-macos-universal.zip"
+		lipo -info "$app/Contents/MacOS/parcp-desktop"
+		otool -L "$app/Contents/MacOS/parcp-desktop"
+		ditto -c -k --keepParent "$app" "out/parcp-desktop-$VERSION-macos-universal.zip"
 		;;
 
 	windows)
-		name=parcp-go-$VERSION-windows-x86_64
+		name=parcp-desktop-$VERSION-windows-x86_64
 		mkdir "$work/$name"
 		# windowsgui: do not open a console window along with the program
 		go build -ldflags "$ldflags -H=windowsgui -extldflags=-static" \
-			-o "$work/$name/parcp-go.exe" .
-		dlls=$(objdump -p "$work/$name/parcp-go.exe" | grep 'DLL Name')
+			-o "$work/$name/parcp-desktop.exe" .
+		dlls=$(objdump -p "$work/$name/parcp-desktop.exe" | grep 'DLL Name')
 		echo "$dlls"
 		if grep -qiE 'hidapi|libgcc|winpthread' <<< "$dlls"; then
 			echo "the binary depends on a DLL that Windows does not have" >&2

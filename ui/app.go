@@ -12,8 +12,8 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"github.com/joy/parcp-go/config"
-	"github.com/joy/parcp-go/protocol"
+	"github.com/joysfera/parcp-desktop/config"
+	"github.com/joysfera/parcp-desktop/protocol"
 )
 
 type AppState struct {
@@ -190,7 +190,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Invert Selection\t*", func() { s.activePanel().InvertSelection() }),
 	)
 	helpMenu := fyne.NewMenu("Help",
-		fyne.NewMenuItem("About PARCP...", nil),
+		fyne.NewMenuItem("About PARCP Desktop...", nil),
 	)
 	return fyne.NewMainMenu(fileMenu, transferMenu, helpMenu)
 }

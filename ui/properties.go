@@ -10,8 +10,8 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
-	"github.com/joy/parcp-go/config"
-	"github.com/joy/parcp-go/protocol"
+	"github.com/joysfera/parcp-desktop/config"
+	"github.com/joysfera/parcp-desktop/protocol"
 )
 
 func (s *AppState) showPropertiesDialog() {

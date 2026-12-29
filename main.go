@@ -4,12 +4,12 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
 
-	"github.com/joy/parcp-go/ui"
+	"github.com/joysfera/parcp-desktop/ui"
 )
 
 func main() {
-	a := app.NewWithID("com.parcp.parcp-go")
-	w := a.NewWindow("PARCP — USB File Transfer")
+	a := app.NewWithID("com.parcp.parcp-desktop")
+	w := a.NewWindow("PARCP Desktop — USB File Transfer")
 
 	w.Resize(fyne.NewSize(900, 600))
 	state := ui.NewApp(a, w)

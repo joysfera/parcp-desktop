@@ -10,7 +10,7 @@
 set -euo pipefail
 
 dir=${1:?usage: $0 <directory>}
-(cd "$dir" && sha256sum parcp-go-* > checksums.txt && cat checksums.txt)
+(cd "$dir" && sha256sum parcp-desktop-* > checksums.txt && cat checksums.txt)
 files=("$dir"/*)
 
 if [[ $GITHUB_REF == refs/tags/v* ]]; then
@@ -20,7 +20,7 @@ if [[ $GITHUB_REF == refs/tags/v* ]]; then
 		# v1.2.0-rc1 and the like
 		[[ $tag == *-* ]] && prerelease=(--prerelease)
 		gh release create "$tag" --verify-tag --generate-notes \
-			--title "parcp-go ${tag#v}" ${prerelease[@]+"${prerelease[@]}"}
+			--title "PARCP Desktop ${tag#v}" ${prerelease[@]+"${prerelease[@]}"}
 	fi
 	gh release upload "$tag" "${files[@]}" --clobber
 	exit 0

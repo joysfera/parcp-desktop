@@ -110,7 +110,7 @@ func legacyPath() string {
 	if err != nil {
 		return "parcp.cfg"
 	}
-	dir := filepath.Join(home, ".config", "parcp-go")
+	dir := filepath.Join(home, ".config", "parcp-desktop")
 	os.MkdirAll(dir, 0755)
 	return filepath.Join(dir, "parcp.cfg")
 }

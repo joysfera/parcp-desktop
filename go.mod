@@ -1,4 +1,4 @@
-module github.com/joy/parcp-go
+module github.com/joysfera/parcp-desktop
 
 go 1.22
 

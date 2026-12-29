@@ -13,12 +13,12 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
-	"github.com/joy/parcp-go/protocol"
+	"github.com/joysfera/parcp-desktop/protocol"
 )
 
 func init() {
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
-	log.SetPrefix("parcp: ")
+	log.SetPrefix("parcp-desktop: ")
 }
 
 // showConfirm shows a confirmation dialog that responds to Enter (Yes) and Escape (No).
@@ -144,7 +144,7 @@ func (s *AppState) doConnect(index int) {
 		log.Printf("send params: %v", err)
 	}
 
-	s.w.SetTitle("PARCP — Connected")
+	s.w.SetTitle("PARCP Desktop — Connected")
 	s.updateButtonStates()
 
 	// Get the actual remote starting path verbatim from the server using M_PWD.
@@ -166,7 +166,7 @@ func (s *AppState) quit() {
 		s.transport = nil
 		s.conn = nil
 	}
-	s.w.SetTitle("PARCP — USB File Transfer")
+	s.w.SetTitle("PARCP Desktop — USB File Transfer")
 	s.a.Quit()
 }
 
