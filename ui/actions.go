@@ -145,6 +145,9 @@ func (s *AppState) doConnect(index int) {
 	}
 
 	s.w.SetTitle("PARCP Desktop — Connected")
+	// Only while connected: Fyne queues the intercept behind other UI events,
+	// so during a stuck handshake it would make the window impossible to close.
+	s.w.SetCloseIntercept(s.quit)
 	s.updateButtonStates()
 
 	// Get the actual remote starting path verbatim from the server using M_PWD.
@@ -156,18 +159,6 @@ func (s *AppState) doConnect(index int) {
 		log.Printf("initial remote PWD failed: %v", err)
 	}
 	s.refreshPanel(1)
-}
-
-func (s *AppState) quit() {
-	s.updateButtonStates()
-	if s.transport != nil {
-		s.conn.WriteWord(protocol.M_QUIT)
-		s.transport.Close()
-		s.transport = nil
-		s.conn = nil
-	}
-	s.w.SetTitle("PARCP Desktop — USB File Transfer")
-	s.a.Quit()
 }
 
 func (s *AppState) copyActiveToOther() {
@@ -288,11 +279,15 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 		dlg.SetFileName(name)
 	}
 
+	endOp := s.beginOp(cancel)
 	go func() {
+		defer endOp()
 		defer func() {
 			dlg.Hide()
 			s.conn.Ctx = nil
-			s.refresh()
+			if !s.isQuitting() {
+				s.refresh()
+			}
 		}()
 		for _, e := range entries {
 			if ctx.Err() != nil {
@@ -348,11 +343,15 @@ func (s *AppState) uploadFile(localPath, remoteName string, params *protocol.Par
 	dlg := NewTransferDialog(s.w, "Uploading", remoteName, cancel)
 	dlg.Show()
 	s.conn.Ctx = ctx
+	endOp := s.beginOp(cancel)
 	go func() {
+		defer endOp()
 		defer func() {
 			dlg.Hide()
 			s.conn.Ctx = nil
-			s.refreshPanel(1)
+			if !s.isQuitting() {
+				s.refreshPanel(1)
+			}
 		}()
 		if _, err := s.conn.SendFile(localPath, remoteName, params, nil, dlg.Update); err != nil {
 			dialog.ShowError(fmt.Errorf("upload %s failed: %w", remoteName, err), s.w)
@@ -529,13 +528,17 @@ func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
 	dlg.SetBarsVisible(false)
 	dlg.Show()
 	s.conn.Ctx = ctx
+	endOp := s.beginOp(cancel)
 	go func() {
+		defer endOp()
 		defer func() {
 			dlg.Hide()
 			if s.conn != nil {
 				s.conn.Ctx = nil
 			}
-			s.refreshPanel(s.active)
+			if !s.isQuitting() {
+				s.refreshPanel(s.active)
+			}
 		}()
 		for _, name := range names {
 			if ctx.Err() != nil {
@@ -722,11 +725,15 @@ func (s *AppState) onDrop(pos fyne.Position, uris []fyne.URI) {
 		dlg.SetFileName(name)
 	}
 
+	endOp := s.beginOp(cancel)
 	go func() {
+		defer endOp()
 		defer func() {
 			dlg.Hide()
 			s.conn.Ctx = nil
-			s.refreshPanel(1)
+			if !s.isQuitting() {
+				s.refreshPanel(1)
+			}
 		}()
 		for _, uri := range uris {
 			if ctx.Err() != nil {

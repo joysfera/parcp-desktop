@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -28,6 +29,10 @@ type AppState struct {
 	sink         *keySink
 	searchBuffer string
 	searchTimer  *time.Timer
+
+	quitMu    sync.Mutex // guards op and quitSince
+	op        *remoteOp  // running background operation, or nil
+	quitSince time.Time  // when quitting started, zero if it has not
 
 	btnConnect  *widget.Button
 	btnUpload   *widget.Button
@@ -155,7 +160,7 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	state.searchTimer.Stop()
 
 	w.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl}, func(_ fyne.Shortcut) { state.refresh() })
-	w.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyQ, Modifier: fyne.KeyModifierControl}, func(_ fyne.Shortcut) { state.w.Close() })
+	w.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyQ, Modifier: fyne.KeyModifierControl}, func(_ fyne.Shortcut) { state.quit() })
 	w.Canvas().AddShortcut(&fyne.ShortcutSelectAll{}, func(_ fyne.Shortcut) { state.activePanel().SelectAll() })
 
 	w.SetOnDropped(state.onDrop)
@@ -170,15 +175,16 @@ func (s *AppState) KeyboardSink() fyne.Focusable {
 }
 
 func MakeMenu(s *AppState) *fyne.MainMenu {
+	quitItem := fyne.NewMenuItem("Quit\tCtrl+Q", s.quit)
+	quitItem.IsQuit = true // otherwise Fyne appends its own Quit item
 	fileMenu := fyne.NewMenu("File",
 		fyne.NewMenuItem("Properties...", s.showPropertiesDialog),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Connect USB...", s.showConnectDialog),
-		fyne.NewMenuItem("Quit", s.quit),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Refresh\tCtrl+R", s.refresh),
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem("Quit\tCtrl+Q", func() { s.w.Close() }),
+		quitItem,
 	)
 	transferMenu := fyne.NewMenu("Transfer",
 		fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther),
