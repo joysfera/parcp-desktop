@@ -9,6 +9,9 @@
 set -euo pipefail
 
 HIDAPI_VERSION=0.16.0
+# software OpenGL for the second Windows package
+MESA_VERSION=26.3.3
+MESA_SHA256=13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
 
 case "${GITHUB_REF:-}" in
 	refs/tags/v*) VERSION=${GITHUB_REF#refs/tags/v} ;;
@@ -126,6 +129,22 @@ EOF
 			exit 1
 		fi
 		(cd "$work" && zip -qr "../out/$name.zip" "$name")
+
+		# second package, for systems without an OpenGL driver
+		mesa=mesa3d-$MESA_VERSION-release-msvc.7z
+		curl -fsSL --retry 3 -o "$work/$mesa" \
+			"https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/$mesa"
+		echo "$MESA_SHA256  $work/$mesa" | sha256sum -c -
+		soft=$name-software-opengl
+		mkdir -p "$work/$soft/bin"
+		7z e -y -o"$work/$soft/bin" "$work/$mesa" \
+			x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+		ls "$work/$soft/bin/opengl32.dll" "$work/$soft/bin/libgallium_wgl.dll"
+		cp "$work/$name/parcp-desktop.exe" "$work/$soft/bin/"
+		for f in "PARCP Desktop.cmd" README.txt; do
+			sed 's/$/\r/' "windows/$f" > "$work/$soft/$f"
+		done
+		(cd "$work" && zip -qr "../out/$soft.zip" "$soft")
 		;;
 esac
 
