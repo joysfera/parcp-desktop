@@ -206,8 +206,18 @@ func (t *USBTransport) Write(data []byte) (int, error) {
 	offset := 0
 	remaining := n
 
-	// Exact C client_write_block for USB (parcplow.c, IBM+USB, client==TRUE):
-	// first lbl = USB_BLOCK_SIZE-1
+	// Match C exactly (USB build):
+	//   parcplow.c, client_write_block(): lbl = USB_BLOCK_SIZE-1;
+	//     usb_set_client_write_size(n, block); offset += lbl; n -= lbl
+	//   parcplow.c, server_write_block(): identical first-lbl pattern
+	//   parcp-usb.c, usb_set_client_write_size(): to_send = MIN(n, 60);
+	//     memcpy(buffer+4, block, to_send)
+	//   parcp-usb.c, usb_set_server_write_size(): same
+	// The first report carries min(n, 60) bytes (fills the 64-byte HID report),
+	// but the firmware consumes at most 59 from the initial 0x03/0x04 and
+	// advances by 59 (see the even-size correction in C usb_read_block()).
+	// So sendLen (60) and lbl (59) differ on purpose, and the last byte of a
+	// full first report is sent again at the start of the next one.
 	lbl := USB_BLOCK_SIZE - 1
 	if lbl > remaining {
 		lbl = remaining
