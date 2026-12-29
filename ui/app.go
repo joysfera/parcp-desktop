@@ -30,7 +30,7 @@ type AppState struct {
 	searchBuffer string
 	searchTimer  *time.Timer
 
-	quitMu    sync.Mutex // guards op and quitSince
+	opMu      sync.Mutex // guards op and quitSince
 	op        *remoteOp  // running background operation, or nil
 	quitSince time.Time  // when quitting started, zero if it has not
 
@@ -124,7 +124,7 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 		}
 	}
 	state.right.onEnterDir = func(path string) {
-		if state.conn != nil {
+		if state.conn != nil && !state.busy() {
 			curr := state.right.CurrentPath()
 			state.remoteListDir(path)
 			if filepath.Dir(curr) == path {

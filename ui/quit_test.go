@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/binary"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 
 	"github.com/joysfera/parcp-desktop/protocol"
@@ -141,7 +143,7 @@ func TestQuitDuringUpload(t *testing.T) {
 		srv.expect("M_PEND", protocol.M_PEND)
 		srv.expectQuit()
 	})
-	st.uploadFile(path, "FILE.BIN", testParams())
+	st.uploadPaths([]string{path}, testParams())
 	wait(t, "server", done)
 	wait(t, "exit", a.quit)
 }
@@ -173,18 +175,28 @@ func TestQuitDuringDownload(t *testing.T) {
 	wait(t, "exit", a.quit)
 }
 
+// stuck is an operation that ignores being cancelled.
+func stuck(t *testing.T) func(context.Context, *protocol.PacketConn, *TransferDialog) error {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	return func(context.Context, *protocol.PacketConn, *TransferDialog) error {
+		<-release
+		return nil
+	}
+}
+
 func TestSecondQuitForcesExit(t *testing.T) {
 	st, _, a := setup(t)
-	st.beginOp(func() {}) // an operation that never ends
+	st.runRemoteOp("Stuck", "", func() {}, stuck(t))
 	st.quit()
 	select {
 	case <-a.quit:
 		t.Fatal("exited without waiting for the operation")
 	default:
 	}
-	st.quitMu.Lock()
+	st.opMu.Lock()
 	st.quitSince = time.Now().Add(-forceQuitDelay)
-	st.quitMu.Unlock()
+	st.opMu.Unlock()
 	st.quit()
 	wait(t, "forced exit", a.quit)
 }
@@ -200,5 +212,34 @@ func TestSingleQuitMenuItem(t *testing.T) {
 	}
 	if n != 1 || !items[len(items)-1].IsQuit {
 		t.Errorf("want exactly one quit item, at the end; got %d", n)
+	}
+}
+
+// Nothing may use the connection while an operation runs. Any write would
+// block here, because nobody reads the server side of the pipe.
+func TestBusyConnectionIsLeftAlone(t *testing.T) {
+	st, _, _ := setup(t)
+	st.runRemoteOp("Stuck", "", func() {}, stuck(t))
+	first := st.op
+	wait(t, "refused actions", run(func() {
+		st.refresh()
+		st.right.onEnterDir("/")
+		st.onDrop(fyne.Position{}, []fyne.URI{storage.NewFileURI("/etc/hostname")})
+		st.setActivePanel(1)
+		st.mkdirInActive()
+		st.deleteSelected()
+	}))
+	if st.op != first {
+		t.Error("another operation has replaced the running one")
+	}
+}
+
+func TestCopyWithoutConnection(t *testing.T) {
+	st, _, _ := setup(t)
+	st.conn, st.transport = nil, nil
+	st.doCopyEntries(st.left, []protocol.DirEntry{{Name: "FILE.BIN", Size: 1}}, 1)
+	st.copyActiveToOther()
+	if st.op != nil {
+		t.Error("an operation has started without a connection")
 	}
 }
