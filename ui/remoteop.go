@@ -22,6 +22,12 @@ func (s *AppState) busy() bool {
 	return s.op != nil || !s.quitSince.IsZero()
 }
 
+func (s *AppState) isQuitting() bool {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	return !s.quitSince.IsZero()
+}
+
 // canUseRemote checks that the connection is there and free, and tells the
 // user if it is not.
 func (s *AppState) canUseRemote() bool {
@@ -68,10 +74,7 @@ func (s *AppState) runRemoteOp(title, name string, after func(),
 			}
 		}
 
-		s.opMu.Lock()
-		quitting := !s.quitSince.IsZero()
-		s.opMu.Unlock()
-		if !quitting {
+		if !s.isQuitting() {
 			after() // still a part of the operation, it uses the connection
 		}
 

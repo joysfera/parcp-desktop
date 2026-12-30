@@ -34,7 +34,12 @@ type AppState struct {
 	op        *remoteOp  // running background operation, or nil
 	quitSince time.Time  // when quitting started, zero if it has not
 
-	tempDirs []string // removed at the end, guarded by opMu
+	tempDirs []string      // removed at the end, guarded by opMu
+	edits    []*remoteEdit // remote files in an editor, guarded by opMu
+	watching bool          // edits are being checked, guarded by opMu
+
+	discardEdits bool // the user agreed to lose changes
+	askingQuit   bool // the question about it is open
 
 	menu        *fyne.MainMenu
 	menuConnect *fyne.MenuItem
@@ -204,6 +209,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 	)
 	transferMenu := fyne.NewMenu("Transfer",
 		fyne.NewMenuItem("View file\tF3", s.viewFile),
+		fyne.NewMenuItem("Edit file\tF4", s.editFile),
 		fyne.NewMenuItemSeparator(),
 		s.menuCopy,
 		s.menuMove,

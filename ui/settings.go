@@ -152,10 +152,13 @@ func (s *AppState) showSettingsDialog() {
 
 	// --- External tab ---
 	viewerEntry := widget.NewEntry()
+	viewerEntry.SetPlaceHolder("the internal viewer")
 	viewerEntry.SetText(cfg.External.ViewerPath)
 	editorEntry := widget.NewEntry()
+	editorEntry.SetPlaceHolder("a text editor of this system")
 	editorEntry.SetText(cfg.External.EditorPath)
 	tempEntry := widget.NewEntry()
+	tempEntry.SetPlaceHolder("the temporary directory of this system")
 	tempEntry.SetText(cfg.External.TempPath)
 
 	externalForm := widget.NewForm(

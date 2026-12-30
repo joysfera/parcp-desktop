@@ -75,13 +75,23 @@ func (s *AppState) newTempDir() (string, error) {
 	return dir, err
 }
 
-// Cleanup removes the temporary files. External viewers may be using them
-// until the application ends.
+// Cleanup removes the temporary files. External programs may be using them
+// until the application ends. Edited files that were not uploaded are kept,
+// unless the user has agreed to lose them.
 func (s *AppState) Cleanup() {
+	keep := map[string]bool{}
+	for _, e := range s.allEdits() {
+		if _, dirty := e.changed(); dirty && !s.discardEdits {
+			log.Printf("%s was not uploaded, it is still in %s", e.remotePath(), e.path)
+			keep[filepath.Dir(e.path)] = true
+		}
+	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	for _, dir := range s.tempDirs {
-		os.RemoveAll(dir)
+		if !keep[dir] {
+			os.RemoveAll(dir)
+		}
 	}
 	s.tempDirs = nil
 }

@@ -23,6 +23,9 @@ const forceQuitDelay = 2 * time.Second
 // transfer is interrupted first and M_LQUIT follows when it has wound down.
 // Asking again while waiting quits at once, in case the server is gone.
 func (s *AppState) quit() {
+	if !s.isQuitting() && !s.confirmLosingEdits() {
+		return
+	}
 	s.opMu.Lock()
 	if !s.quitSince.IsZero() {
 		force := time.Since(s.quitSince) >= forceQuitDelay
@@ -108,7 +111,9 @@ func (s *AppState) stopServer() {
 
 // showDisconnected returns the window to the state before connecting.
 func (s *AppState) showDisconnected() {
-	s.w.SetCloseIntercept(nil)
+	if len(s.allEdits()) == 0 {
+		s.w.SetCloseIntercept(nil)
+	}
 	s.w.SetTitle(windowTitle)
 	s.updateButtonStates()
 	s.right.Clear()
