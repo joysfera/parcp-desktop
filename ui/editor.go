@@ -30,11 +30,23 @@ type remoteEdit struct {
 	dir, name string    // on the server
 	path      string    // the temporary copy
 	serverMod time.Time // the time of the file on the server
-	seen      fileStamp // the last version that has been dealt with
 	last      fileStamp // the version at the last check
 
 	mu     sync.Mutex
-	server []byte // the content on the server, as far as we know
+	seen   fileStamp // the last version that has been dealt with
+	server []byte    // the content on the server, as far as we know
+}
+
+func (e *remoteEdit) isSeen(stamp fileStamp) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.seen == stamp
+}
+
+func (e *remoteEdit) setSeen(stamp fileStamp) {
+	e.mu.Lock()
+	e.seen = stamp
+	e.mu.Unlock()
 }
 
 func (e *remoteEdit) serverData() []byte {
@@ -119,11 +131,13 @@ func (s *AppState) editFile() {
 			return err
 		}
 		edit.setServerData(data)
-		if edit.seen, err = stampOf(edit.path); err != nil {
+		stamp, err := stampOf(edit.path)
+		if err != nil {
 			return err
 		}
-		edit.last = edit.seen
-		edit.serverMod = edit.seen.mod
+		edit.setSeen(stamp)
+		edit.last = stamp
+		edit.serverMod = stamp.mod
 		ok = true
 		return nil
 	})
@@ -216,20 +230,28 @@ func (s *AppState) checkEdits() {
 		}
 		stable := stamp == e.last
 		e.last = stamp
-		if stamp == e.seen || !stable {
+		if e.isSeen(stamp) || !stable {
 			continue
 		}
 		data, changed := e.changed()
 		if !changed {
-			e.seen = stamp
+			e.setSeen(stamp)
 			continue
 		}
 		if s.conn == nil || s.busy() || s.w.Canvas().Overlays().Top() != nil {
 			continue
 		}
-		e.seen = stamp
+		e.setSeen(stamp)
 		s.showConfirm("File changed", e.remotePath()+" was changed.\nUpload it to the server?"+changeNote(e.serverData(), data),
-			func() { s.uploadEdit(e, data) })
+			func() {
+				if s.busy() || s.conn == nil {
+					// Files dropped on the window start a transfer even
+					// under a dialog. Ask again when it is over.
+					e.setSeen(fileStamp{})
+					return
+				}
+				s.uploadEdit(e, data)
+			})
 		return
 	}
 }

@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"fyne.io/fyne/v2"
 
 	"github.com/joysfera/parcp-desktop/protocol"
 )
@@ -19,7 +22,7 @@ func setupEdit(t *testing.T) (*AppState, *server, *quitApp, *remoteEdit) {
 		t.Fatal(err)
 	}
 	stamp, _ := stampOf(path)
-	e := &remoteEdit{dir: "/C", name: "A.TXT", path: path, serverMod: stamp.mod, seen: stamp, last: stamp}
+	e := &remoteEdit{dir: "/C", name: "A.TXT", path: path, serverMod: stamp.mod, last: stamp, seen: stamp}
 	e.setServerData([]byte("old\r\n"))
 	st.edits = append(st.edits, e)
 	return st, srv, a, e
@@ -199,5 +202,76 @@ func TestChangeNote(t *testing.T) {
 	}
 	if n := changeNote([]byte("\x81\r\n"), []byte("ü\n")); !strings.Contains(n, "character set") || !strings.Contains(n, "CR+LF") {
 		t.Errorf("got %q", n)
+	}
+}
+
+// transfer keeps the connection busy until release is closed.
+func transfer(st *AppState) (release chan struct{}, done <-chan struct{}) {
+	release = make(chan struct{})
+	st.runRemoteOp("Copying", "", func() {}, func(context.Context, *protocol.PacketConn, *TransferDialog) error {
+		<-release
+		return nil
+	})
+	return release, st.op.done
+}
+
+// answerYes confirms the upload and returns what the server has got.
+func answerYes(t *testing.T, st *AppState, srv *server) string {
+	t.Helper()
+	got := make(chan string, 1)
+	go func() {
+		data, _ := srv.put(protocol.M_OK)
+		got <- data
+	}()
+	st.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	select {
+	case data := <-got:
+		return data
+	case <-time.After(5 * time.Second):
+		t.Fatal("not uploaded")
+	}
+	return ""
+}
+
+func TestSaveDuringTransfer(t *testing.T) {
+	st, srv, _, e := setupEdit(t)
+	release, done := transfer(st)
+	progress := st.w.Canvas().Overlays().Top()
+	for _, text := range []string{"first", "second one"} {
+		save(t, e, text)
+		for i := 0; i < 3; i++ {
+			st.checkEdits()
+		}
+	}
+	if st.w.Canvas().Overlays().Top() != progress {
+		t.Error("asked during the transfer")
+	}
+	close(release)
+	wait(t, "transfer", done)
+	st.checkEdits()
+	if st.w.Canvas().Overlays().Top() == nil {
+		t.Fatal("not asked after the transfer")
+	}
+	if got := answerYes(t, st, srv); got != "second one" {
+		t.Errorf("uploaded %q", got)
+	}
+}
+
+// Files dropped on the window start a transfer while the question is open.
+func TestTransferStartsDuringQuestion(t *testing.T) {
+	st, srv, _, e := setupEdit(t)
+	save(t, e, "new version")
+	st.checkEdits()
+	st.checkEdits()
+	release, done := transfer(st)
+	st.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	close(release)
+	wait(t, "transfer", done)
+	st.checkEdits()
+	if st.w.Canvas().Overlays().Top() == nil {
+		t.Fatal("not asked again after the transfer")
+	}
+	if got := answerYes(t, st, srv); got != "new version" {
+		t.Errorf("uploaded %q", got)
 	}
 }
