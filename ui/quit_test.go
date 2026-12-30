@@ -295,3 +295,59 @@ func TestHandshakeAdvisesToStartServer(t *testing.T) {
 		t.Error("the instructions are still shown")
 	}
 }
+
+// signalTransport adds the signals of the USB adapter and logs their use.
+type signalTransport struct {
+	*pipeTransport
+	ready bool
+	log   []string
+}
+
+func (s *signalTransport) SetModeInput()  { s.log = append(s.log, "input") }
+func (s *signalTransport) SetStrobeHigh() { s.log = append(s.log, "high") }
+func (s *signalTransport) SetStrobeLow()  { s.log = append(s.log, "low") }
+func (s *signalTransport) GetBusy() bool  { s.log = append(s.log, "ready?"); return s.ready }
+func (s *signalTransport) Write(b []byte) (int, error) {
+	s.log = append(s.log, "write")
+	return s.pipeTransport.Write(b)
+}
+
+func TestHandshakeWithoutServer(t *testing.T) {
+	st, _, _ := setup(t)
+	tr := &signalTransport{pipeTransport: st.transport.(*pipeTransport)}
+	st.conn.T = tr
+	var err error
+	wait(t, "refusal", run(func() { err = st.handshake() }))
+	if err == nil || !strings.Contains(err.Error(), "has not been started yet") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if got := strings.Join(tr.log, " "); got != "input high ready?" {
+		t.Errorf("signals: %s", got)
+	}
+}
+
+func TestHandshakeWithServer(t *testing.T) {
+	st, srv, _ := setup(t)
+	tr := &signalTransport{pipeTransport: st.transport.(*pipeTransport), ready: true}
+	st.conn.T = tr
+	done := run(func() {
+		srv.expect("HI_SERVER", protocol.HI_SERVER)
+		srv.putWord(protocol.HI_CLIENT)
+		srv.expect("version", protocol.PROTOKOL_VAL)
+		srv.putWord(protocol.M_OK)
+	})
+	if err := st.handshake(); err != nil {
+		t.Error(err)
+	}
+	wait(t, "server", done)
+	if got := strings.Join(tr.log, " "); got != "input high ready? write write" {
+		t.Errorf("signals: %s", got)
+	}
+}
+
+func TestQuitWithoutConnection(t *testing.T) {
+	st, _, a := setup(t)
+	st.conn, st.transport = nil, nil
+	st.quit()
+	wait(t, "exit", a.quit)
+}

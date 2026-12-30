@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -94,14 +95,18 @@ func (s *AppState) showConnectDialog() {
 const startServerHint = "Start the PARCP Server on the other computer (usually an Atari) first.\n" +
 	"It has to be running and waiting before PARCP Desktop can connect."
 
-// handshake shows what the user has to do while it waits for the server:
-// without a running server it may take long or never end.
+// handshake shows what the user has to do, also while it waits for the server:
+// if the server stops responding half way, it may never end.
 func (s *AppState) handshake() error {
 	popup := widget.NewModalPopUp(container.NewPadded(
 		widget.NewLabel("Connecting to the PARCP Server...\n\n"+startServerHint)), s.w.Canvas())
 	popup.Show()
 	defer popup.Hide()
-	if err := protocol.ClientHandshake(s.conn); err != nil {
+	err := protocol.ClientHandshake(s.conn)
+	if errors.Is(err, protocol.ErrServerNotReady) {
+		return fmt.Errorf("The PARCP Server has not been started yet, or the cable is not connected.\n\n%s", startServerHint)
+	}
+	if err != nil {
 		return fmt.Errorf("The PARCP Server does not respond properly.\n\n%s\n\nDetails: %w", startServerHint, err)
 	}
 	return nil

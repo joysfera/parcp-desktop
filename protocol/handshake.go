@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -56,11 +57,20 @@ func PackParameters(p *Parameters) uint16 {
 	return v
 }
 
+// ErrServerNotReady means that nobody is waiting for us on the other side.
+var ErrServerNotReady = errors.New("server is not ready")
+
 func ClientHandshake(p *PacketConn) error {
 	// C client: SET_INPUT; STROBE_HIGH;
 	if s, ok := p.T.(TransportSetup); ok {
 		s.SetModeInput()
 		s.SetStrobeHigh()
+	}
+
+	// C client: if (! IS_READY) errexit("Server has NOT been started yet ...")
+	// Nothing has been sent at this point.
+	if g, ok := p.T.(interface{ GetBusy() bool }); ok && !g.GetBusy() {
+		return ErrServerNotReady
 	}
 
 	// C client: usleep(2*WAIT4CLIENT) = 200ms
