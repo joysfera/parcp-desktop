@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -272,5 +273,25 @@ func TestStopServer(t *testing.T) {
 	}
 	if len(a.quit) != 0 {
 		t.Error("the application has quit")
+	}
+}
+
+func TestHandshakeAdvisesToStartServer(t *testing.T) {
+	st, srv, _ := setup(t)
+	overlays := st.w.Canvas().Overlays()
+	done := run(func() {
+		srv.expect("HI_SERVER", protocol.HI_SERVER)
+		if overlays.Top() == nil {
+			t.Error("no instructions while connecting")
+		}
+		srv.putWord(0)
+	})
+	err := st.handshake()
+	wait(t, "server", done)
+	if err == nil || !strings.Contains(err.Error(), startServerHint) {
+		t.Errorf("the error does not tell what to do: %v", err)
+	}
+	if overlays.Top() != nil {
+		t.Error("the instructions are still shown")
 	}
 }

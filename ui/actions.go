@@ -91,6 +91,22 @@ func (s *AppState) showConnectDialog() {
 	}, s.w)
 }
 
+const startServerHint = "Start the PARCP Server on the other computer (usually an Atari) first.\n" +
+	"It has to be running and waiting before PARCP Desktop can connect."
+
+// handshake shows what the user has to do while it waits for the server:
+// without a running server it may take long or never end.
+func (s *AppState) handshake() error {
+	popup := widget.NewModalPopUp(container.NewPadded(
+		widget.NewLabel("Connecting to the PARCP Server...\n\n"+startServerHint)), s.w.Canvas())
+	popup.Show()
+	defer popup.Hide()
+	if err := protocol.ClientHandshake(s.conn); err != nil {
+		return fmt.Errorf("The PARCP Server does not respond properly.\n\n%s\n\nDetails: %w", startServerHint, err)
+	}
+	return nil
+}
+
 func (s *AppState) doConnect(index int) {
 	log.Printf("opening USB device %d", index)
 	transport, err := protocol.OpenUSB(index)
@@ -104,12 +120,12 @@ func (s *AppState) doConnect(index int) {
 	s.conn = protocol.NewPacketConn(transport)
 
 	log.Printf("starting handshake")
-	if err := protocol.ClientHandshake(s.conn); err != nil {
+	if err := s.handshake(); err != nil {
 		log.Printf("handshake failed: %v", err)
 		s.transport.Close()
 		s.transport = nil
 		s.conn = nil
-		dialog.ShowError(fmt.Errorf("Handshake failed: %w", err), s.w)
+		dialog.ShowError(err, s.w)
 		return
 	}
 	log.Printf("handshake OK")
