@@ -81,7 +81,8 @@ case $os in
 		;;
 
 	macos)
-		app="$work/PARCP Desktop.app"
+		name=parcp-desktop-$VERSION-macos-universal
+		app="$work/$name/PARCP Desktop.app"
 		mkdir -p "$app/Contents/MacOS"
 		for arch in arm64 amd64; do
 			GOARCH=$arch go build -ldflags "$ldflags" \
@@ -113,7 +114,8 @@ EOF
 		codesign --verify --strict "$app"
 		lipo -info "$app/Contents/MacOS/parcp-desktop"
 		otool -L "$app/Contents/MacOS/parcp-desktop"
-		ditto -c -k --keepParent "$app" "out/parcp-desktop-$VERSION-macos-universal.zip"
+		cp macos/README.txt "$work/$name/"
+		ditto -c -k --keepParent "$work/$name" "out/$name.zip"
 		;;
 
 	windows)
