@@ -14,7 +14,7 @@ import (
 	"github.com/joysfera/parcp-desktop/protocol"
 )
 
-func (s *AppState) showPropertiesDialog() {
+func (s *AppState) showSettingsDialog() {
 	cfg := *s.cfg
 
 	// --- Display tab ---
@@ -174,7 +174,7 @@ func (s *AppState) showPropertiesDialog() {
 		container.NewTabItem("External", container.NewPadded(externalTab)),
 	)
 
-	dlg := dialog.NewCustomConfirm("Properties", "Save", "Cancel", tabs, func(saved bool) {
+	dlg := dialog.NewCustomConfirm("Settings", "Save", "Cancel", tabs, func(saved bool) {
 		if !saved {
 			return
 		}

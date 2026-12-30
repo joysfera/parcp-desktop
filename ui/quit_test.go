@@ -247,7 +247,11 @@ func TestCopyWithoutConnection(t *testing.T) {
 
 func TestStopServer(t *testing.T) {
 	st, srv, a := setup(t)
+	MakeMenu(st)
 	st.updateButtonStates()
+	if !st.menuConnect.Disabled || st.menuStop.Disabled || st.menuCopy.Disabled {
+		t.Error("the menu does not show the connected state")
+	}
 	st.right.SetEntries("/C", []protocol.DirEntry{{Name: "A"}, {Name: "B"}})
 	st.right.SelectAll()
 	done := run(func() {
@@ -267,6 +271,9 @@ func TestStopServer(t *testing.T) {
 	}
 	if st.btnConnect.Disabled() || !st.btnUpload.Disabled() {
 		t.Error("the buttons do not show the disconnected state")
+	}
+	if st.menuConnect.Disabled || !st.menuStop.Disabled || !st.menuCopy.Disabled {
+		t.Error("the menu does not show the disconnected state")
 	}
 	if n := len(st.right.SelectedEntries()); n != 0 || len(st.right.displayed) != 0 {
 		t.Errorf("server panel is not empty: %d entries, %d selected", len(st.right.displayed), n)

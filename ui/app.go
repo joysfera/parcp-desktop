@@ -34,6 +34,12 @@ type AppState struct {
 	op        *remoteOp  // running background operation, or nil
 	quitSince time.Time  // when quitting started, zero if it has not
 
+	menu        *fyne.MainMenu
+	menuConnect *fyne.MenuItem
+	menuStop    *fyne.MenuItem
+	menuCopy    *fyne.MenuItem
+	menuMove    *fyne.MenuItem
+
 	btnConnect  *widget.Button
 	btnUpload   *widget.Button
 	btnDownload *widget.Button
@@ -177,19 +183,23 @@ func (s *AppState) KeyboardSink() fyne.Focusable {
 func MakeMenu(s *AppState) *fyne.MainMenu {
 	quitItem := fyne.NewMenuItem("Quit\tCtrl+Q", s.quit)
 	quitItem.IsQuit = true // otherwise Fyne appends its own Quit item
+	s.menuConnect = fyne.NewMenuItem("Connect USB…", s.showConnectDialog)
+	s.menuStop = fyne.NewMenuItem("Stop PARCP server…", s.stopServer)
+	s.menuCopy = fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther)
+	s.menuMove = fyne.NewMenuItem("Move to other panel\tF6", s.moveActiveToOther)
 	fileMenu := fyne.NewMenu("File",
-		fyne.NewMenuItem("Properties...", s.showPropertiesDialog),
+		fyne.NewMenuItem("Settings…", s.showSettingsDialog),
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem("Connect USB...", s.showConnectDialog),
-		fyne.NewMenuItem("Stop PARCP server...", s.stopServer),
+		s.menuConnect,
+		s.menuStop,
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Refresh\tCtrl+R", s.refresh),
 		fyne.NewMenuItemSeparator(),
 		quitItem,
 	)
 	transferMenu := fyne.NewMenu("Transfer",
-		fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther),
-		fyne.NewMenuItem("Move to other panel\tF6", s.moveActiveToOther),
+		s.menuCopy,
+		s.menuMove,
 		fyne.NewMenuItem("Make directory\tF7", s.mkdirInActive),
 		fyne.NewMenuItem("Delete\tF8", s.deleteSelected),
 		fyne.NewMenuItemSeparator(),
@@ -197,9 +207,11 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Invert Selection\t*", func() { s.activePanel().InvertSelection() }),
 	)
 	helpMenu := fyne.NewMenu("Help",
-		fyne.NewMenuItem("About PARCP Desktop...", nil),
+		fyne.NewMenuItem("About PARCP Desktop", s.showAboutDialog),
 	)
-	return fyne.NewMainMenu(fileMenu, transferMenu, helpMenu)
+	s.menu = fyne.NewMainMenu(fileMenu, transferMenu, helpMenu)
+	s.updateMenuStates()
+	return s.menu
 }
 
 func (s *AppState) Content() fyne.CanvasObject {
@@ -221,7 +233,7 @@ func (s *AppState) Content() fyne.CanvasObject {
 		s.btnMove,
 		widget.NewButtonWithIcon("MkDir", theme.FolderNewIcon(), s.mkdirInActive),
 		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
-		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showPropertiesDialog),
+		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showSettingsDialog),
 		widget.NewButtonWithIcon("Quit", theme.CancelIcon(), s.quit),
 	)
 
@@ -300,7 +312,21 @@ func (s *AppState) handleTypeAhead(r rune) {
 	s.searchTimer.Reset(1500 * time.Millisecond)
 }
 
+// updateMenuStates grays out what cannot be used, like updateButtonStates.
+func (s *AppState) updateMenuStates() {
+	if s.menu == nil {
+		return
+	}
+	on := s.conn != nil
+	s.menuConnect.Disabled = on
+	s.menuStop.Disabled = !on
+	s.menuCopy.Disabled = !on
+	s.menuMove.Disabled = !on
+	s.menu.Refresh()
+}
+
 func (s *AppState) updateButtonStates() {
+	s.updateMenuStates()
 	on := s.conn != nil
 	if on {
 		s.btnConnect.Disable()

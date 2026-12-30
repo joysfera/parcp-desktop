@@ -55,7 +55,8 @@ export PKG_CONFIG_PATH=$work/prefix/lib/pkgconfig
 export CGO_ENABLED=1
 # for the checks as well, or else everything would be compiled twice
 export GOFLAGS=-trimpath
-ldflags="-s -w"
+# Version is shown in the About dialog
+ldflags="-s -w -X github.com/joysfera/parcp-desktop/ui.Version=$VERSION"
 
 # Test programs do not contain the Fyne driver, which otherwise brings in some
 # of the system libraries that the static HIDAPI needs.
