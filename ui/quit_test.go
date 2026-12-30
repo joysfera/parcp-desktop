@@ -358,3 +358,23 @@ func TestQuitWithoutConnection(t *testing.T) {
 	st.quit()
 	wait(t, "exit", a.quit)
 }
+
+func TestDisconnectUSB(t *testing.T) {
+	st, srv, a := setup(t)
+	MakeMenu(st)
+	if st.menuDisconn.Disabled {
+		t.Error("cannot disconnect while connected")
+	}
+	done := run(srv.expectQuit)
+	st.disconnectUSB()
+	wait(t, "server", done)
+	if st.conn != nil || st.transport != nil || st.busy() {
+		t.Error("still connected")
+	}
+	if st.menuConnect.Disabled || !st.menuDisconn.Disabled || st.btnConnect.Disabled() {
+		t.Error("the disconnected state is not shown")
+	}
+	if len(a.quit) != 0 {
+		t.Error("the application has quit")
+	}
+}

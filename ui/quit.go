@@ -74,6 +74,19 @@ func (s *AppState) disconnect(command uint16) error {
 	return err
 }
 
+// disconnectUSB frees the adapter and leaves the server waiting for another
+// connection.
+func (s *AppState) disconnectUSB() {
+	if !s.canUseRemote() {
+		return
+	}
+	err := s.disconnect(protocol.M_LQUIT)
+	s.showDisconnected()
+	if err != nil {
+		dialog.ShowError(fmt.Errorf("disconnect failed: %w", err), s.w)
+	}
+}
+
 // stopServer ends the server and disconnects, but the application stays open.
 func (s *AppState) stopServer() {
 	if !s.canUseRemote() {

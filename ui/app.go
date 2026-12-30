@@ -36,6 +36,7 @@ type AppState struct {
 
 	menu        *fyne.MainMenu
 	menuConnect *fyne.MenuItem
+	menuDisconn *fyne.MenuItem
 	menuStop    *fyne.MenuItem
 	menuCopy    *fyne.MenuItem
 	menuMove    *fyne.MenuItem
@@ -184,6 +185,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 	quitItem := fyne.NewMenuItem("Quit\tCtrl+Q", s.quit)
 	quitItem.IsQuit = true // otherwise Fyne appends its own Quit item
 	s.menuConnect = fyne.NewMenuItem("Connect USB…", s.showConnectDialog)
+	s.menuDisconn = fyne.NewMenuItem("Disconnect USB", s.disconnectUSB)
 	s.menuStop = fyne.NewMenuItem("Stop PARCP server…", s.stopServer)
 	s.menuCopy = fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther)
 	s.menuMove = fyne.NewMenuItem("Move to other panel\tF6", s.moveActiveToOther)
@@ -191,6 +193,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Settings…", s.showSettingsDialog),
 		fyne.NewMenuItemSeparator(),
 		s.menuConnect,
+		s.menuDisconn,
 		s.menuStop,
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Refresh\tCtrl+R", s.refresh),
@@ -319,6 +322,7 @@ func (s *AppState) updateMenuStates() {
 	}
 	on := s.conn != nil
 	s.menuConnect.Disabled = on
+	s.menuDisconn.Disabled = !on
 	s.menuStop.Disabled = !on
 	s.menuCopy.Disabled = !on
 	s.menuMove.Disabled = !on
