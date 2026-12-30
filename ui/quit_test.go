@@ -243,3 +243,34 @@ func TestCopyWithoutConnection(t *testing.T) {
 		t.Error("an operation has started without a connection")
 	}
 }
+
+func TestStopServer(t *testing.T) {
+	st, srv, a := setup(t)
+	st.updateButtonStates()
+	st.right.SetEntries("/C", []protocol.DirEntry{{Name: "A"}, {Name: "B"}})
+	st.right.SelectAll()
+	done := run(func() {
+		srv.expect("M_QUIT", protocol.M_QUIT)
+		if n, err := srv.r.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("after M_QUIT: got %d bytes, err %v, want EOF", n, err)
+		}
+	})
+	st.stopServer()
+	if st.conn == nil {
+		t.Fatal("disconnected without asking")
+	}
+	st.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	wait(t, "server", done)
+	if st.conn != nil || st.transport != nil || st.busy() {
+		t.Error("still connected")
+	}
+	if st.btnConnect.Disabled() || !st.btnUpload.Disabled() {
+		t.Error("the buttons do not show the disconnected state")
+	}
+	if n := len(st.right.SelectedEntries()); n != 0 || len(st.right.displayed) != 0 {
+		t.Errorf("server panel is not empty: %d entries, %d selected", len(st.right.displayed), n)
+	}
+	if len(a.quit) != 0 {
+		t.Error("the application has quit")
+	}
+}

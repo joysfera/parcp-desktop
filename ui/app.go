@@ -181,6 +181,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Properties...", s.showPropertiesDialog),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Connect USB...", s.showConnectDialog),
+		fyne.NewMenuItem("Stop PARCP server...", s.stopServer),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Refresh\tCtrl+R", s.refresh),
 		fyne.NewMenuItemSeparator(),

@@ -479,6 +479,19 @@ func (p *FilePanel) SetEntries(path string, entries []protocol.DirEntry) {
 	p.updateFooter()
 }
 
+// Clear returns the panel to its initial empty state, without even "..".
+func (p *FilePanel) Clear() {
+	p.selection = make(map[int]bool)
+	p.cursor = 0
+	p.path = ""
+	p.pathEdit.SetText("/")
+	p.entries = nil
+	p.displayed = nil
+	p.remoteSummary = ""
+	p.buildRows()
+	p.updateFooter()
+}
+
 func (p *FilePanel) SetRemoteSummary(s string) {
 	p.remoteSummary = s
 	p.updateFooter()

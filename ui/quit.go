@@ -1,13 +1,18 @@
 package ui
 
 import (
+	"fmt"
 	"log"
 	"time"
 
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/joysfera/parcp-desktop/protocol"
 )
+
+// windowTitle is the title while not connected, the same as main sets.
+const windowTitle = "PARCP Desktop — USB File Transfer"
 
 // forceQuitDelay keeps a double click or key auto-repeat from counting as the
 // second quit request that abandons a transfer.
@@ -52,13 +57,46 @@ func (s *AppState) quit() {
 // disconnectAndExit leaves the server running: after M_LQUIT it waits for
 // another connection, while M_QUIT would end it.
 func (s *AppState) disconnectAndExit() {
-	if s.transport != nil {
-		if err := s.conn.WriteWord(protocol.M_LQUIT); err != nil {
-			log.Printf("quit: sending M_LQUIT: %v", err)
+	if s.conn != nil {
+		if err := s.disconnect(protocol.M_LQUIT); err != nil {
+			log.Printf("quit: %v", err)
 		}
-		s.transport.Close()
-		s.transport = nil
-		s.conn = nil
 	}
 	s.a.Quit()
+}
+
+// disconnect says goodbye with M_QUIT or M_LQUIT and closes the connection.
+func (s *AppState) disconnect(command uint16) error {
+	err := s.conn.WriteWord(command)
+	s.transport.Close()
+	s.transport = nil
+	s.conn = nil
+	return err
+}
+
+// stopServer ends the server and disconnects, but the application stays open.
+func (s *AppState) stopServer() {
+	if !s.canUseRemote() {
+		return
+	}
+	s.showConfirm("Stop PARCP server",
+		"Stop the PARCP server and disconnect?\nTo connect again, it has to be started on the other computer.",
+		func() {
+			if !s.canUseRemote() {
+				return
+			}
+			err := s.disconnect(protocol.M_QUIT)
+			s.showDisconnected()
+			if err != nil {
+				dialog.ShowError(fmt.Errorf("stop server failed: %w", err), s.w)
+			}
+		})
+}
+
+// showDisconnected returns the window to the state before connecting.
+func (s *AppState) showDisconnected() {
+	s.w.SetCloseIntercept(nil)
+	s.w.SetTitle(windowTitle)
+	s.updateButtonStates()
+	s.right.Clear()
 }
