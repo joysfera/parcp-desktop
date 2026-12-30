@@ -34,6 +34,8 @@ type AppState struct {
 	op        *remoteOp  // running background operation, or nil
 	quitSince time.Time  // when quitting started, zero if it has not
 
+	tempDirs []string // removed at the end, guarded by opMu
+
 	menu        *fyne.MainMenu
 	menuConnect *fyne.MenuItem
 	menuDisconn *fyne.MenuItem
@@ -201,6 +203,8 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		quitItem,
 	)
 	transferMenu := fyne.NewMenu("Transfer",
+		fyne.NewMenuItem("View file\tF3", s.viewFile),
+		fyne.NewMenuItemSeparator(),
 		s.menuCopy,
 		s.menuMove,
 		fyne.NewMenuItem("Make directory\tF7", s.mkdirInActive),

@@ -15,6 +15,7 @@ func main() {
 	state := ui.NewApp(a, w)
 	w.SetMainMenu(ui.MakeMenu(state))
 	w.SetContent(state.Content())
+	w.SetMaster() // closing it closes the viewers as well
 
 	w.Show()
 
@@ -27,4 +28,5 @@ func main() {
 	}
 
 	a.Run()
+	state.Cleanup()
 }

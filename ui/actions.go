@@ -694,6 +694,8 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		active.SelectNone()
 	case fyne.KeyAsterisk:
 		active.InvertSelection()
+	case fyne.KeyF3:
+		s.viewFile()
 	case fyne.KeyF5:
 		s.copyActiveToOther()
 	case fyne.KeyF6:
