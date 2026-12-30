@@ -13,9 +13,9 @@ import (
 // second quit request that abandons a transfer.
 const forceQuitDelay = 2 * time.Second
 
-// quit is the single way out of the application while connected. M_QUIT is
+// quit is the single way out of the application while connected. M_LQUIT is
 // a command, so the server only understands it between operations: a running
-// transfer is interrupted first and M_QUIT follows when it has wound down.
+// transfer is interrupted first and M_LQUIT follows when it has wound down.
 // Asking again while waiting quits at once, in case the server is gone.
 func (s *AppState) quit() {
 	s.opMu.Lock()
@@ -49,10 +49,12 @@ func (s *AppState) quit() {
 	}()
 }
 
+// disconnectAndExit leaves the server running: after M_LQUIT it waits for
+// another connection, while M_QUIT would end it.
 func (s *AppState) disconnectAndExit() {
 	if s.transport != nil {
-		if err := s.conn.WriteWord(protocol.M_QUIT); err != nil {
-			log.Printf("quit: sending M_QUIT: %v", err)
+		if err := s.conn.WriteWord(protocol.M_LQUIT); err != nil {
+			log.Printf("quit: sending M_LQUIT: %v", err)
 		}
 		s.transport.Close()
 		s.transport = nil

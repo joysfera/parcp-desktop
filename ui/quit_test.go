@@ -69,12 +69,12 @@ func (s *server) expect(what string, want uint16) {
 	}
 }
 
-// expectQuit checks that M_QUIT is the last thing the client sends.
+// expectQuit checks that M_LQUIT is the last thing the client sends.
 func (s *server) expectQuit() {
 	s.t.Helper()
-	s.expect("M_QUIT", protocol.M_QUIT)
+	s.expect("M_LQUIT", protocol.M_LQUIT)
 	if n, err := s.r.Read(make([]byte, 1)); err != io.EOF {
-		s.t.Errorf("after M_QUIT: got %d bytes, err %v, want EOF", n, err)
+		s.t.Errorf("after M_LQUIT: got %d bytes, err %v, want EOF", n, err)
 	}
 }
 
