@@ -323,11 +323,12 @@ func NewFilePanel(remote bool) *FilePanel {
 	p.pathEdit = widget.NewEntry()
 	p.pathEdit.SetText("/")
 	p.pathEdit.OnSubmitted = func(s string) {
-		if p.onEnterDir != nil {
-			p.onEnterDir(s)
-		}
+		// first, as the directory of the server is opened in the background
 		if p.onFocusRequested != nil {
 			p.onFocusRequested()
+		}
+		if p.onEnterDir != nil {
+			p.onEnterDir(s)
 		}
 	}
 
@@ -378,19 +379,19 @@ func (p *FilePanel) handleSingleTap(id int) {
 
 func (p *FilePanel) handleDoubleTap(id int) {
 	p.cursor = id
+	// first, as the directory of the server is opened in the background
+	if p.onFocusRequested != nil {
+		p.onFocusRequested()
+	}
 	if id >= 0 && id < len(p.displayed) {
 		if p.displayed[id].IsDir {
 			if p.onEnterDir != nil {
-				target := p.childPath(p.displayed[id].Name)
-				p.onEnterDir(target)
+				p.onEnterDir(p.childPath(p.displayed[id].Name))
 			}
 		} else {
 			p.selection[id] = !p.selection[id]
 			p.updateRows()
 		}
-	}
-	if p.onFocusRequested != nil {
-		p.onFocusRequested()
 	}
 }
 
