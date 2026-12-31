@@ -1,8 +1,6 @@
 package protocol
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -10,8 +8,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
+
+// maxPathLen is what C allows: MAXPATH includes the terminating zero, a slash
+// and a reserve. Longer paths overwrote memory of servers older than 4.3.4 and
+// the newer ones refuse them and quit, so they must not be sent.
+const maxPathLen = MAXPATH - 3
+
+var errPathTooLong = fmt.Errorf("the path is longer than %d characters", maxPathLen)
+
+// checkPath has to be called before the command that sends the path.
+func checkPath(path string) error {
+	if len(path) > maxPathLen {
+		return fmt.Errorf("%s: %w", path, errPathTooLong)
+	}
+	return nil
+}
 
 func (p *PacketConn) writeFileSize(v int64) error {
 	if HasLongLong(p.Features) {
@@ -48,6 +60,9 @@ type DeleteInfoFunc func(name string)
 // file/folder/byte counts for the given mask.
 // Matches C's get_files_info(remote) (parcp.c:2084-2095).
 func (p *PacketConn) GetFilesInfo(mask string, archMode bool) (filesCount int, bytesTotal int64, foldersCount int, err error) {
+	if err := checkPath(mask); err != nil {
+		return 0, 0, 0, err
+	}
 	if err := p.WriteWord(M_GETINFO); err != nil {
 		return 0, 0, 0, err
 	}
@@ -170,10 +185,17 @@ func ParseDirListing(raw string) ([]DirEntry, string) {
 }
 
 func (p *PacketConn) ChangeDir(path string) (bool, string, error) {
+	if err := checkPath(path); err != nil {
+		return false, "", err
+	}
 	if err := p.WriteWord(M_CD); err != nil {
 		return false, "", err
 	}
 	if err := p.SendString(path); err != nil {
+		return false, "", err
+	}
+	// changing the directory can take long on a slow device
+	if err := p.waitBeforeRead(); err != nil {
 		return false, "", err
 	}
 	response, err := p.ReadWord()
@@ -195,10 +217,17 @@ func (p *PacketConn) PWD() (string, error) {
 }
 
 func (p *PacketConn) MkDir(name string) error {
+	if err := checkPath(name); err != nil {
+		return err
+	}
 	if err := p.WriteWord(M_MD); err != nil {
 		return err
 	}
 	if err := p.SendString(name); err != nil {
+		return err
+	}
+	// creating the directory can take long on a slow device
+	if err := p.waitBeforeRead(); err != nil {
 		return err
 	}
 	response, err := p.ReadWord()
@@ -206,71 +235,15 @@ func (p *PacketConn) MkDir(name string) error {
 		return err
 	}
 	if response != M_OK {
-		return fmt.Errorf("mkdir failed, response 0x%04x", response)
+		return fmt.Errorf("the server cannot create directory %s", name)
 	}
 	return nil
 }
 
-func (p *PacketConn) DeleteFiles(files []string, onInfo DeleteInfoFunc) (int, error) {
-	count := 0
-	for _, f := range files {
-		if err := p.WriteWord(M_DEL); err != nil {
-			return count, err
-		}
-		if err := p.SendString(f); err != nil {
-			return count, err
-		}
-		if err := p.deleteReceiverSide(onInfo); err != nil {
-			return count, err
-		}
-		count++
-	}
-	return count, nil
-}
-
-func (p *PacketConn) deleteReceiverSide(onInfo DeleteInfoFunc) error {
-	for {
-		if err := p.waitBeforeRead(); err != nil {
-			return err
-		}
-		proc, err := p.ReadWord()
-		if err != nil {
-			return err
-		}
-		if proc == M_PEND {
-			return nil
-		}
-		if proc == M_DELINFO {
-			name, err := p.ReceiveString()
-			if err != nil {
-				return err
-			}
-			if onInfo != nil {
-				onInfo(name)
-			}
-		}
-		if err := p.waitBeforeRead(); err != nil {
-			return err
-		}
-		status, err := p.ReadWord()
-		if err != nil {
-			return err
-		}
-		_ = status
-		reaction := uint16(1)
-		if p.Ctx != nil && p.Ctx.Err() != nil {
-			reaction = 0
-		}
-		if err := p.WriteWord(reaction); err != nil {
-			return err
-		}
-		if reaction == 0 {
-			return fmt.Errorf("delete cancelled")
-		}
-	}
-}
-
 func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
+	if err := checkPath(remoteName); err != nil {
+		return false, err
+	}
 	if err := p.WriteWord(M_PSTART); err != nil {
 		return false, err
 	}
@@ -307,7 +280,8 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 	if err := p.writeFileSize(stat.Size()); err != nil {
 		return false, err
 	}
-	if err := p.WriteLong(uint32(stat.ModTime().Unix())); err != nil {
+	// dates before 1970 are sent as 1970/01/01
+	if err := p.WriteLong(uint32(max(0, stat.ModTime().Unix()))); err != nil {
 		return false, err
 	}
 	fileMode := uint32(stat.Mode().Perm()) & 0xffff
@@ -366,15 +340,11 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 			if toRead > remaining {
 				toRead = remaining
 			}
-			n, err := f.Read(buf[:toRead])
-			if err != nil && err != io.EOF {
-				return false, fmt.Errorf("read local file: %w", err)
-			}
-			if n == 0 {
-				break
-			}
+			n, readErr := io.ReadFull(f, buf[:toRead])
 			block := buf[:n]
 
+			// Zero tells the server that the file cannot be read any more,
+			// e.g. because it has become shorter.
 			if err := p.WriteLong(uint32(n)); err != nil {
 				return false, err
 			}
@@ -385,9 +355,12 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 			if int(echo) != n {
 				return false, fmt.Errorf("block length echo mismatch: sent %d, got %d", n, echo)
 			}
+			if n == 0 {
+				return false, fmt.Errorf("read local file: %w", readErr)
+			}
 
 			acked := false
-			for attempt := 0; attempt < 4 && !acked; attempt++ {
+			for attempt := 0; attempt <= repeatTransfer && !acked; attempt++ {
 				if err := p.WriteBlock(block); err != nil {
 					return false, err
 				}
@@ -430,18 +403,23 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 	return true, nil
 }
 
+// SendDir returns a SkippedError if some paths are too long for the server.
 func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
+	if err := checkPath(remoteName); err != nil {
+		return false, err
+	}
 	if err := p.WriteWord(M_PSTART); err != nil {
 		return false, err
 	}
-	if err := p.sendDirRecursive(localDir, remoteName, params, onOpen, progress); err != nil {
+	var skipped SkippedError
+	if err := p.sendDirRecursive(localDir, remoteName, params, onOpen, progress, &skipped); err != nil {
 		p.WriteWord(M_PEND)
 		return false, err
 	}
 	if err := p.WriteWord(M_PEND); err != nil {
 		return false, err
 	}
-	return true, nil
+	return true, skipped.Err()
 }
 
 func (p *PacketConn) sendMkdir(remoteName string) error {
@@ -460,26 +438,7 @@ func (p *PacketConn) sendMkdir(remoteName string) error {
 	return nil
 }
 
-func stripLeadingDir(name, top string) string {
-	n := strings.TrimLeft(name, "./\\")
-	t := strings.TrimLeft(top, "./\\")
-	t = strings.TrimRight(t, "/\\")
-	if t == "" {
-		return n
-	}
-	if n == t {
-		return ""
-	}
-	if strings.HasPrefix(n, t+"/") {
-		return strings.TrimPrefix(n, t+"/")
-	}
-	if strings.HasPrefix(n, t+"\\") {
-		return strings.TrimPrefix(n, t+"\\")
-	}
-	return n
-}
-
-func (p *PacketConn) sendDirRecursive(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) error {
+func (p *PacketConn) sendDirRecursive(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc, skipped *SkippedError) error {
 	if err := p.sendMkdir(remoteName); err != nil {
 		return err
 	}
@@ -490,8 +449,12 @@ func (p *PacketConn) sendDirRecursive(localDir, remoteName string, params *Param
 	for _, ent := range entries {
 		childLocal := filepath.Join(localDir, ent.Name())
 		childRemote := filepath.ToSlash(filepath.Join(remoteName, ent.Name()))
+		if checkPath(childRemote) != nil {
+			skipped.add(childRemote, errPathTooLong.Error())
+			continue
+		}
 		if ent.IsDir() {
-			if err := p.sendDirRecursive(childLocal, childRemote, params, onOpen, progress); err != nil {
+			if err := p.sendDirRecursive(childLocal, childRemote, params, onOpen, progress, skipped); err != nil {
 				return err
 			}
 		} else {
@@ -501,341 +464,4 @@ func (p *PacketConn) sendDirRecursive(localDir, remoteName string, params *Param
 		}
 	}
 	return nil
-}
-
-// receiveOneFileAfterMput receives a single file's content after the M_PUT word
-// has already been read. 'localBase' is the directory for placement.
-// If nameOverride is non-empty it is used for the local filename (single-file download).
-// If stripPrefix is non-empty, it is stripped from the wire name to compute relative placement (for dir downloads).
-func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefix string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) error {
-	recvName, err := p.ReceiveString()
-	if err != nil {
-		return fmt.Errorf("read file name: %w", err)
-	}
-	useName := recvName
-	if nameOverride != "" {
-		useName = nameOverride
-	}
-	if stripPrefix != "" {
-		if s := stripLeadingDir(useName, stripPrefix); s != "" {
-			useName = s
-		} else {
-			useName = filepath.Base(recvName)
-		}
-	}
-	useName = filepath.FromSlash(useName)
-
-	size, err := p.readFileSize()
-	if err != nil {
-		return fmt.Errorf("read file size: %w", err)
-	}
-
-	if onOpen != nil {
-		onOpen(recvName, size)
-	}
-
-	timestamp, err := p.ReadLong()
-	if err != nil {
-		return fmt.Errorf("read timestamp: %w", err)
-	}
-	fileMode, err := p.ReadLong()
-	if err != nil {
-		return fmt.Errorf("read file mode: %w", err)
-	}
-
-	localPath := filepath.Join(localBase, useName)
-
-	// Handle overwrite (C receive_1_file with client == TRUE)
-	var overWrite uint16 = M_OK
-	if stb, err := os.Stat(localPath); err == nil {
-		novejsi := stb.ModTime().Unix() > int64(timestamp)
-		if int64(timestamp) == stb.ModTime().Unix() {
-			novejsi = stb.Size() >= size
-		}
-		over := byte(params.OverNewer)
-		if !novejsi {
-			over = params.OverOlder
-		}
-		switch over {
-		case 'S':
-			overWrite = M_OSKIP
-		case 'R':
-			overWrite = M_OK
-		default:
-			overWrite = M_OSKIP
-		}
-	}
-
-	if err := p.WriteWord(overWrite); err != nil {
-		return err
-	}
-	if overWrite != M_OK {
-		if err := p.waitBeforeRead(); err != nil {
-			return err
-		}
-		_, _ = p.ReadWord()
-		_ = p.WriteWord(1)
-		return nil
-	}
-
-	if err := os.MkdirAll(filepath.Dir(localPath), 0755); err != nil {
-		return fmt.Errorf("create directories: %w", err)
-	}
-
-	f, err := os.Create(localPath)
-	if err != nil {
-		return fmt.Errorf("create local file: %w", err)
-	}
-	defer f.Close()
-
-	// receive_file: receive data blocks
-	if size > 0 {
-		bufSize := int64(params.BlockSizeKB * KILO)
-		buf := make([]byte, bufSize)
-		remaining := size
-
-		for remaining > 0 {
-			// The other side may be reading the block from a slow device
-			// (floppy, network drive, disk that has to spin up).
-			// C receive_file: wait_before_read_in_transfer() → read_long()
-			if err := p.waitBeforeRead(); err != nil {
-				return err
-			}
-			lblock, err := p.ReadLong()
-			if err != nil {
-				return err
-			}
-			if err := p.WriteLong(lblock); err != nil {
-				return err
-			}
-
-			if lblock == 0 {
-				return fmt.Errorf("server read error")
-			}
-			if lblock == 0xFFFFFFFF {
-				return fmt.Errorf("transfer interrupted by server")
-			}
-
-			toRead := int64(lblock)
-			if toRead > bufSize {
-				toRead = bufSize
-			}
-			if toRead > remaining {
-				toRead = remaining
-			}
-
-			acked := false
-			for attempt := 0; attempt < 4 && !acked; attempt++ {
-				if err := p.ReadBlock(buf[:toRead]); err != nil {
-					return err
-				}
-				if params.Checksum {
-					if err := p.waitBeforeRead(); err != nil {
-						return err
-					}
-					crc, err := p.ReadLong()
-					if err != nil {
-						return err
-					}
-					calcCRC := crc32.ChecksumIEEE(buf[:toRead])
-					if crc != calcCRC {
-						if err := p.WriteWord(M_REPEAT); err != nil {
-							return err
-						}
-						continue
-					}
-				}
-				acked = true
-			}
-			if !acked {
-				return fmt.Errorf("CRC failed after retries")
-			}
-
-			n, err := f.Write(buf[:toRead])
-			if err != nil {
-				return fmt.Errorf("write local file: %w", err)
-			}
-			remaining -= int64(n)
-
-			// C receive_file: break_file_transfer check after fwrite, before write_word(M_OK).
-			// Write M_INT instead of M_OK for clean abort.
-			if p.Ctx != nil {
-				if err := p.Ctx.Err(); err != nil {
-					p.WriteWord(M_INT)
-					return err
-				}
-			}
-
-			if err := p.WriteWord(M_OK); err != nil {
-				return err
-			}
-			if progress != nil {
-				progress(size-remaining, size)
-			}
-		}
-	}
-
-	if params.KeepTimestamp && size > 0 {
-		os.Chtimes(localPath, time.Unix(int64(timestamp), 0), time.Unix(int64(timestamp), 0))
-	}
-	if fileMode != 0 {
-		f.Chmod(os.FileMode(fileMode))
-	}
-	f.Close()
-
-	// Status exchange: server's process_files_rec sends status after send_1_file
-	// C client: wait_before_read() → read_word() → write_word(reaction)
-	if err := p.waitBeforeRead(); err != nil {
-		return err
-	}
-	_, err = p.ReadWord()
-	if err != nil {
-		return err
-	}
-	// reaction = 1 (Ignore/continue)
-	if err := p.WriteWord(1); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (p *PacketConn) ReceiveFile(localDir, remoteName string, params *Parameters, move bool, onOpen OpenFileFunc, progress ProgressFunc) error {
-	// C copy_files(FALSE): write M_GET or M_GETDEL + send_string(name) → read M_PSTART
-	cw := uint16(M_GET)
-	if move {
-		cw = uint16(M_GETDEL)
-	}
-	if err := p.WriteWord(cw); err != nil {
-		return err
-	}
-	if err := p.SendString(remoteName); err != nil {
-		return err
-	}
-
-	// Server responds with M_PSTART (from copy_files source side)
-	// C copy_files(FALSE) does direct read_word() here (no wait_before_read before the M_PSTART response).
-	c, err := p.ReadWord()
-	if err != nil {
-		return err
-	}
-	if c != M_PSTART {
-		return fmt.Errorf("expected M_PSTART, got 0x%04x", c)
-	}
-
-	// First command inside process_files_on_receiver_side: wait then read.
-	if err := p.waitBeforeRead(); err != nil {
-		return err
-	}
-	c, err = p.ReadWord()
-	if err != nil {
-		return err
-	}
-	if c != M_PUT {
-		return fmt.Errorf("expected M_PUT, got 0x%04x", c)
-	}
-
-	if err := p.receiveOneFileAfterMput(localDir, remoteName, "", params, onOpen, progress); err != nil {
-		// On cancel: the server's process_files_rec wrote status and is
-		// waiting for our reaction. Do the status exchange to keep in sync.
-		if errors.Is(err, context.Canceled) {
-			if serr := p.waitBeforeRead(); serr == nil {
-				p.ReadWord()
-				p.WriteWord(0)
-			}
-		}
-		return err
-	}
-
-	// Read M_PEND (single file batch)
-	if err := p.waitBeforeRead(); err != nil {
-		return err
-	}
-	c, err = p.ReadWord()
-	if err != nil {
-		return err
-	}
-	if c != M_PEND {
-		return fmt.Errorf("expected M_PEND, got 0x%04x", c)
-	}
-
-	return nil
-}
-
-func (p *PacketConn) ReceiveDir(localDir, remoteName string, params *Parameters, move bool, onOpen OpenFileFunc, progress ProgressFunc) error {
-	cw := uint16(M_GET)
-	if move {
-		cw = uint16(M_GETDEL)
-	}
-	if err := p.WriteWord(cw); err != nil {
-		return err
-	}
-	if err := p.SendString(remoteName); err != nil {
-		return err
-	}
-
-	// C copy_files(FALSE) does direct read_word() for M_PSTART (no wait_before_read).
-	cmd, err := p.ReadWord()
-	if err != nil {
-		return err
-	}
-	if cmd != M_PSTART {
-		return fmt.Errorf("expected M_PSTART, got 0x%04x", cmd)
-	}
-
-	targetBase := filepath.Join(localDir, remoteName)
-	if err := os.MkdirAll(targetBase, 0755); err != nil {
-		return err
-	}
-
-	for {
-		if err := p.waitBeforeRead(); err != nil {
-			return err
-		}
-		cmd, err := p.ReadWord()
-		if err != nil {
-			return err
-		}
-		switch cmd {
-		case M_PEND:
-			return nil
-		case M_MD:
-			dname, err := p.ReceiveString()
-			if err != nil {
-				return err
-			}
-			clean := stripLeadingDir(dname, remoteName)
-			if clean == "" {
-				if p.Features&FEATURE_MKDIR_STATUS != 0 {
-					_ = p.WriteWord(M_OK)
-				}
-				continue
-			}
-			full := filepath.Join(targetBase, clean)
-			full = strings.TrimRight(full, `/\`)
-			if err := os.MkdirAll(full, 0755); err != nil {
-				if p.Features&FEATURE_MKDIR_STATUS != 0 {
-					_ = p.WriteWord(M_ERR)
-				}
-				continue
-			}
-			if p.Features&FEATURE_MKDIR_STATUS != 0 {
-				_ = p.WriteWord(M_OK)
-			}
-			continue
-		case M_PUT:
-			if err := p.receiveOneFileAfterMput(targetBase, "", remoteName, params, onOpen, progress); err != nil {
-				if errors.Is(err, context.Canceled) {
-					if serr := p.waitBeforeRead(); serr == nil {
-						p.ReadWord()
-						p.WriteWord(0)
-					}
-				}
-				return err
-			}
-			continue
-		default:
-			continue
-		}
-	}
 }

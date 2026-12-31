@@ -328,26 +328,27 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 	}
 	s.runRemoteOp(title, "", after, func(ctx context.Context, conn *protocol.PacketConn, dlg *TransferDialog) error {
 		dlg.SetTotalBytes(totalBytes)
+		var skipped protocol.SkippedError
 		for _, e := range entries {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if active.remote {
-				if err := receiveEntry(conn, e, localTarget, params, move, dlg); err != nil {
+				if err := skipped.Collect(receiveEntry(conn, e, localTarget, params, move, dlg)); err != nil {
 					return err
 				}
 				continue
 			}
 			localPath := filepath.Join(localDir, e.Name)
 			transferred, err := sendPath(conn, localPath, e.IsDir, params, dlg)
-			if err != nil {
+			if err := skipped.Collect(err); err != nil {
 				return err
 			}
 			if move && transferred {
 				_ = os.Remove(localPath)
 			}
 		}
-		return nil
+		return skipped.Err()
 	})
 }
 
@@ -378,15 +379,17 @@ func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
 			}
 		}
 		dlg.SetTotalBytes(totalBytes)
+		var skipped protocol.SkippedError
 		for i, path := range paths {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if _, err := sendPath(conn, path, isDir[i], params, dlg); err != nil {
+			_, err := sendPath(conn, path, isDir[i], params, dlg)
+			if err := skipped.Collect(err); err != nil {
 				return err
 			}
 		}
-		return nil
+		return skipped.Err()
 	})
 }
 
@@ -554,15 +557,16 @@ func (s *AppState) doDeleteSelected(active *FilePanel, names []string) {
 	after := func() { s.refreshPanel(1) }
 	s.runRemoteOp("Deleting", fmt.Sprintf("%d file(s)", len(names)), after, func(ctx context.Context, conn *protocol.PacketConn, dlg *TransferDialog) error {
 		dlg.SetBarsVisible(false)
+		var skipped protocol.SkippedError
 		for _, name := range names {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if _, err := conn.DeleteFiles([]string{name}, dlg.SetFileName); err != nil {
+			if err := skipped.Collect(conn.Delete(name, dlg.SetFileName)); err != nil {
 				return fmt.Errorf("delete %s failed: %w", name, err)
 			}
 		}
-		return nil
+		return skipped.Err()
 	})
 }
 
