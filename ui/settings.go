@@ -100,7 +100,7 @@ func (s *AppState) showSettingsDialog() {
 	caseSens.SetChecked(cfg.Transfer.CaseSensitive)
 	archMode := widget.NewCheck("Archive mode", func(v bool) { cfg.Transfer.ArchiveMode = v })
 	archMode.SetChecked(cfg.Transfer.ArchiveMode)
-	checkInfo := widget.NewCheck("Collect info", func(v bool) { cfg.Transfer.CheckInfo = v })
+	checkInfo := widget.NewCheck("Collect info on server", func(v bool) { cfg.Transfer.CheckInfo = v })
 	checkInfo.SetChecked(cfg.Transfer.CheckInfo)
 
 	overOlderMap := map[string]byte{"Skip": 'S', "Replace": 'R', "Ask": 'A'}

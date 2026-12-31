@@ -198,10 +198,10 @@ func (s *AppState) copyActiveToOther() {
 	}
 
 	params := s.transferParams()
-	var totalBytes int64
+	totalBytes := int64(-1)
 	var totalFiles int
 	var msg string
-	if s.cfg.Transfer.CheckInfo {
+	if !active.remote || params.CheckInfo {
 		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params, true)
 		msg = fmt.Sprintf("Copy %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
@@ -318,13 +318,14 @@ func receiveEntry(conn *protocol.PacketConn, e protocol.DirEntry, localTarget st
 	return err
 }
 
-// doEntries handles the actual transfer loop for copying or moving.
+// doEntries handles the actual transfer loop for copying or moving. Negative
+// totalBytes means that the entries have not been counted yet.
 // Matches C's process_entries(okno, kopirovat/presouvat) (shell.c:787-851).
 func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, title string, move bool, totalBytes int64, localTarget string) {
 	if !s.canUseRemote() {
 		return
 	}
-	if totalBytes == 0 {
+	if totalBytes < 0 {
 		totalBytes, _, _ = s.collectInfo(active, entries, params, true)
 	}
 	localDir := active.CurrentPath()
@@ -417,10 +418,10 @@ func (s *AppState) moveActiveToOther() {
 		return
 	}
 	params := s.transferParams()
-	var totalBytes int64
+	totalBytes := int64(-1)
 	var totalFiles int
 	var msg string
-	if s.cfg.Transfer.CheckInfo {
+	if !active.remote || params.CheckInfo {
 		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params, true)
 		msg = fmt.Sprintf("Move %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
