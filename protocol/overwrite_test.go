@@ -43,6 +43,11 @@ func TestAskWhenSending(t *testing.T) {
 			t.Errorf("%s: got %v %v", c.name, ok, err)
 		}
 		s.check(t, append(append([]any{}, start...), c.client...)...)
+		// The server may be slow with checking the file (2 bytes were read
+		// before that) and with creating it (4 bytes).
+		if c.answer == OverwriteYes && (len(s.waits) < 2 || s.waits[0] != 2 || s.waits[1] != 4) {
+			t.Errorf("%s: waited at %v", c.name, s.waits)
+		}
 		if len(asked) != 1 || asked[0].Name != "A" || asked[0].NewSize != 5 || !asked[0].Upload {
 			t.Errorf("%s: asked %v", c.name, asked)
 		}

@@ -330,7 +330,10 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 			if err := p.WriteWord(M_OK); err != nil {
 				return false, err
 			}
-			// C reads it directly, without wait_before_read()
+			// creating the file can take long on a slow device
+			if err := p.waitBeforeRead(); err != nil {
+				return false, err
+			}
 			if response, err = p.ReadWord(); err != nil {
 				return false, fmt.Errorf("read overwrite response: %w", err)
 			}
