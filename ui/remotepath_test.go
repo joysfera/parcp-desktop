@@ -11,15 +11,16 @@ import (
 
 func TestRemotePaths(t *testing.T) {
 	for _, c := range []struct{ dir, parent, name, child string }{
-		{"/", "/", "", "/X"},
+		{"/", drivesPath, "/", "/X"},
 		{"/tmp", "/", "tmp", "/tmp/X"},
 		{"/tmp/parcp", "/tmp", "parcp", "/tmp/parcp/X"},
 		{"/tmp/parcp/", "/tmp", "parcp", "/tmp/parcp/X"},
 		{`/tmp/a\b`, "/tmp", `a\b`, `/tmp/a\b/X`},
-		{"A:/", "A:/", "", "A:/X"},
+		{"A:/", drivesPath, "A:/", "A:/X"},
 		{"A:/GAMES", "A:/", "GAMES", "A:/GAMES/X"},
 		{`C:\Users\me`, "C:/Users", "me", "C:/Users/me/X"},
-		{`C:\`, "C:/", "", "C:/X"},
+		{`C:\`, drivesPath, "C:/", "C:/X"},
+		{drivesPath, drivesPath, "", "X"},
 	} {
 		if parent, name := remoteSplit(c.dir); parent != c.parent || name != c.name {
 			t.Errorf("remoteSplit(%s) = %s, %s", c.dir, parent, name)

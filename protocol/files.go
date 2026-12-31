@@ -149,6 +149,29 @@ func (p *PacketConn) ListDir(path string) ([]DirEntry, string, error) {
 	return entries, summary, nil
 }
 
+// ListDrives returns the drives of the server, like "a:/". A Linux server
+// returns its mounted file systems. The current directory does not change.
+func (p *PacketConn) ListDrives() ([]DirEntry, error) {
+	if err := p.WriteWord(M_DRV); err != nil {
+		return nil, err
+	}
+	if err := p.waitBeforeRead(); err != nil {
+		return nil, err
+	}
+	raw, err := p.ReceiveString()
+	if err != nil {
+		return nil, err
+	}
+	drives, _ := ParseDirListing(raw)
+	if len(drives) == 0 {
+		return nil, fmt.Errorf("the server sent no drives")
+	}
+	for i := range drives {
+		drives[i].Date = "" // it is just the current time
+	}
+	return drives, nil
+}
+
 func ParseDirListing(raw string) ([]DirEntry, string) {
 	var entries []DirEntry
 	var summary string

@@ -3,7 +3,6 @@ package ui
 import (
 	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -129,14 +128,7 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 		p.sortCase = cfg.UI.SortCase
 	}
 
-	state.left.onEnterDir = func(path string) {
-		curr := state.left.CurrentPath()
-		state.left.SetPath(path)
-		state.refreshPanel(0)
-		if filepath.Dir(curr) == path {
-			state.left.SetCursorByName(filepath.Base(curr))
-		}
-	}
+	state.left.onEnterDir = state.enterLocalDir
 	state.right.onEnterDir = state.enterRemoteDir
 	state.left.onActivate = func() { state.setActivePanel(0) }
 	state.right.onActivate = func() { state.setActivePanel(1) }
@@ -288,7 +280,7 @@ func (s *AppState) refreshPanel(idx int) {
 		}
 		panel.SetEntries(panel.CurrentPath(), entries)
 	} else if s.conn != nil {
-		entries, summary, err := s.conn.ListDir(panel.CurrentPath())
+		entries, summary, err := listRemote(s.conn, panel.CurrentPath())
 		if err != nil {
 			return
 		}

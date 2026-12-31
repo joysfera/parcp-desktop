@@ -289,6 +289,20 @@ func TestSlowDirectoryCommands(t *testing.T) {
 	}
 }
 
+func TestListDrives(t *testing.T) {
+	line := func(name string) string { return fmt.Sprintf("%-100s     <DIR> 2026/12/31 12:00\n", name) }
+	p, s := connect(line("a:/") + line("c:/"))
+	drives, err := p.ListDrives()
+	want := []DirEntry{{Name: "a:/", IsDir: true}, {Name: "c:/", IsDir: true}}
+	if err != nil || !reflect.DeepEqual(drives, want) {
+		t.Errorf("got %v, %v", drives, err)
+	}
+	s.check(t, M_DRV, echo(line("a:/")+line("c:/")))
+	if !reflect.DeepEqual(s.waits, []int{0}) {
+		t.Errorf("waited at %v", s.waits)
+	}
+}
+
 func writeFile(t *testing.T, path, data string, mod time.Time) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(data), 0644); err != nil {

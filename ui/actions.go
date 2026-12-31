@@ -184,7 +184,7 @@ func (s *AppState) doConnect(index int) {
 
 func (s *AppState) copyActiveToOther() {
 	active := s.activePanel()
-	if !s.canUseRemote() {
+	if !s.canUseRemote() || s.inDrives(s.left, s.right) {
 		return
 	}
 	entries := active.SelectedEntries()
@@ -362,6 +362,9 @@ func (s *AppState) doMoveEntries(active *FilePanel, entries []protocol.DirEntry,
 
 // uploadPaths uploads local files and directories from anywhere.
 func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
+	if s.inDrives(s.right) {
+		return
+	}
 	after := func() { s.refreshPanel(1) }
 	s.runRemoteOp("Uploading", "", after, func(ctx context.Context, conn *protocol.PacketConn, dlg *TransferDialog) error {
 		isDir := make([]bool, len(paths))
@@ -395,7 +398,7 @@ func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
 
 func (s *AppState) moveActiveToOther() {
 	active := s.activePanel()
-	if !s.canUseRemote() {
+	if !s.canUseRemote() || s.inDrives(s.left, s.right) {
 		return
 	}
 	entries := active.SelectedEntries()
@@ -428,7 +431,7 @@ func (s *AppState) moveActiveToOther() {
 
 func (s *AppState) mkdirInActive() {
 	active := s.activePanel()
-	if active.remote && !s.canUseRemote() {
+	if active.remote && !s.canUseRemote() || s.inDrives(active) {
 		return
 	}
 	e := widget.NewEntry()
@@ -472,7 +475,7 @@ func (s *AppState) mkdirInActive() {
 
 
 func (s *AppState) uploadFiles() {
-	if !s.canUseRemote() {
+	if !s.canUseRemote() || s.inDrives(s.right) {
 		return
 	}
 	dlg := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
@@ -489,7 +492,7 @@ func (s *AppState) downloadSelected() {
 		return
 	}
 	active := s.activePanel()
-	if !active.remote {
+	if !active.remote || s.inDrives(active) {
 		return
 	}
 	entries := active.SelectedEntries()
@@ -515,7 +518,7 @@ func (s *AppState) downloadSelected() {
 func (s *AppState) deleteSelected() {
 	active := s.activePanel()
 	// counting local files uses the connection as well, if there is one
-	if (active.remote || s.conn != nil) && !s.canUseRemote() {
+	if (active.remote || s.conn != nil) && !s.canUseRemote() || s.inDrives(active) {
 		return
 	}
 	entries := active.SelectedEntries()
@@ -584,27 +587,65 @@ func (s *AppState) refresh() {
 	s.refreshPanel(1)
 }
 
+// inDrives tells the user that the operation is not possible if any of the
+// panels shows the list of drives, which is not a directory.
+func (s *AppState) inDrives(panels ...*FilePanel) bool {
+	for _, p := range panels {
+		if p.CurrentPath() == drivesPath {
+			dialog.ShowInformation("List of drives", "Open one of the drives first.", s.w)
+			return true
+		}
+	}
+	return false
+}
+
+func (s *AppState) enterLocalDir(path string) {
+	entries, err := ListLocalDir(path)
+	if err != nil {
+		dialog.ShowError(err, s.w)
+		return
+	}
+	parent, name := s.left.split()
+	s.left.SetEntries(path, entries)
+	if parent == path {
+		s.left.SetCursorByName(name)
+	}
+}
+
+// listRemote lists the current directory of the server or its drives.
+func listRemote(conn *protocol.PacketConn, path string) ([]protocol.DirEntry, string, error) {
+	if path == drivesPath {
+		entries, err := conn.ListDrives()
+		return entries, "", err
+	}
+	return conn.ListDir(path)
+}
+
 // enterRemoteDir changes the directory of the server and shows it.
 func (s *AppState) enterRemoteDir(path string) {
 	if s.conn == nil || s.busy() {
 		return
 	}
-	previous := s.right.CurrentPath()
+	parent, name := s.right.split()
 	s.runShortOp("Opening directory", func() {}, func(conn *protocol.PacketConn) error {
-		ok, newPath, err := conn.ChangeDir(path)
-		if err != nil {
-			return err
+		newPath := path
+		if path != drivesPath {
+			var ok bool
+			var err error
+			if ok, newPath, err = conn.ChangeDir(path); err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("the server cannot open %s", path)
+			}
 		}
-		if !ok {
-			return fmt.Errorf("the server cannot open %s", path)
-		}
-		entries, summary, err := conn.ListDir(newPath)
+		entries, summary, err := listRemote(conn, newPath)
 		if err != nil {
 			return err
 		}
 		s.right.SetEntries(newPath, entries)
 		s.right.SetRemoteSummary(summary)
-		if parent, name := remoteSplit(previous); parent == path {
+		if parent == path {
 			s.right.SetCursorByName(name)
 		}
 		return nil

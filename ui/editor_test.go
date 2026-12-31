@@ -107,6 +107,22 @@ func TestUploadEditFromOtherDirectory(t *testing.T) {
 	wait(t, "server", done)
 }
 
+// There is no directory to return to from the list of drives.
+func TestUploadEditFromDrives(t *testing.T) {
+	st, srv, _, e := setupEdit(t)
+	st.right.SetPath(drivesPath)
+	done := run(func() {
+		srv.cd("/C")
+		srv.put(protocol.M_OK)
+	})
+	wait(t, "upload", run(func() {
+		if err := upload(st, e, "new"); err != nil {
+			t.Error(err)
+		}
+	}))
+	wait(t, "server", done)
+}
+
 func TestUploadEditSkippedByServer(t *testing.T) {
 	st, srv, _, e := setupEdit(t)
 	save(t, e, "new")

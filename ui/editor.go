@@ -322,6 +322,9 @@ func (s *AppState) sendEdit(conn *protocol.PacketConn, e *remoteEdit, data []byt
 			return fmt.Errorf("the server cannot open %s", e.dir)
 		}
 		defer func() {
+			if current == drivesPath {
+				return // any directory will do, the next one is opened from the list
+			}
 			if ok, _, cdErr := conn.ChangeDir(current); cdErr != nil || !ok {
 				log.Printf("return to %s: %v %v", current, ok, cdErr)
 				// the panel must show where the server really is

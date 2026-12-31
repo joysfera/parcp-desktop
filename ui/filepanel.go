@@ -457,7 +457,8 @@ func (p *FilePanel) scrollToCursor() {
 // SetCursorByName positions the cursor on the first entry matching name.
 func (p *FilePanel) SetCursorByName(name string) {
 	for i, e := range p.displayed {
-		if e.Name == name {
+		// the letters of drives may be in lower case in the list
+		if e.Name == name || p.path == drivesPath && strings.EqualFold(e.Name, name) {
 			p.cursor = i
 			p.updateRows()
 			p.scrollToCursor()
@@ -564,8 +565,10 @@ func (p *FilePanel) sortEntries() {
 		return cmp
 	})
 
-	parent := protocol.DirEntry{Name: "..", IsDir: true}
-	p.displayed = append([]protocol.DirEntry{parent}, p.displayed...)
+	if p.path != drivesPath {
+		parent := protocol.DirEntry{Name: "..", IsDir: true}
+		p.displayed = append([]protocol.DirEntry{parent}, p.displayed...)
+	}
 
 	if p.cursor >= len(p.displayed) {
 		p.cursor = 0
@@ -815,6 +818,10 @@ func (p *FilePanel) updateFooter() {
 	if p.footerLabel == nil {
 		return
 	}
+	if p.path == drivesPath {
+		p.footerLabel.SetText(fmt.Sprintf("%d drives", len(p.displayed)))
+		return
+	}
 	if selTotal, selCnt := p.selectedSummary(); selCnt > 0 {
 		p.footerLabel.SetText(fmt.Sprintf("%s in %d selected files", formatSize(selTotal), selCnt))
 		return
@@ -846,6 +853,16 @@ func (p *FilePanel) freeSpace() int64 {
 }
 
 func ListLocalDir(path string) ([]protocol.DirEntry, error) {
+	if path == drivesPath {
+		var result []protocol.DirEntry
+		for _, name := range localDrives() {
+			result = append(result, protocol.DirEntry{Name: name, IsDir: true})
+		}
+		if len(result) == 0 {
+			return nil, fmt.Errorf("no drives found")
+		}
+		return result, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
