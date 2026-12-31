@@ -145,3 +145,8 @@ changes.
 
 PARCP, PARCP-USB and PARCP Desktop were created by Petr Stehlík.
 More about them: https://joy.sophics.cz/parcp/
+
+## Licence
+
+PARCP Desktop is free software under the
+[GNU General Public License, version 3](LICENSE), the same as PARCP.
