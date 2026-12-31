@@ -38,7 +38,7 @@ func TestAskWhenSending(t *testing.T) {
 	} {
 		var asked []OverwriteQuestion
 		p, s := connect(append([]any{echo("A"), M_OASK}, c.server...)...)
-		ok, err := p.SendFile(path, "A", answering(c.answer, &asked), nil, nil)
+		ok, err := p.SendFile(path, "A", answering(c.answer, &asked), false, nil, nil)
 		if ok != c.ok || !errors.Is(err, c.err) {
 			t.Errorf("%s: got %v %v", c.name, ok, err)
 		}
@@ -56,7 +56,7 @@ func TestAskWhenSending(t *testing.T) {
 	// the server cannot replace the file after all
 	var asked []OverwriteQuestion
 	p, s := connect(echo("A"), M_OASK, M_ERR)
-	if ok, err := p.SendFile(path, "A", answering(OverwriteYes, &asked), nil, nil); ok || err == nil {
+	if ok, err := p.SendFile(path, "A", answering(OverwriteYes, &asked), false, nil, nil); ok || err == nil {
 		t.Errorf("got %v %v", ok, err)
 	}
 	s.check(t, append(append([]any{}, start...), M_OK, M_PEND)...)

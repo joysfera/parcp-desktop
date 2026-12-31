@@ -337,7 +337,7 @@ func (s *AppState) sendEdit(conn *protocol.PacketConn, e *remoteEdit, data []byt
 			}
 		}()
 	}
-	transferred, err := sendPath(conn, path, false, params, dlg)
+	transferred, err := sendPath(conn, path, false, params, false, dlg)
 	if err != nil {
 		return err
 	}

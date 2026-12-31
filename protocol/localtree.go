@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -84,6 +85,20 @@ func openLocalFile(path string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return f, info, nil
+}
+
+// isLink tells whether a directory is in fact a link to it, or a junction.
+func isLink(dir string) bool {
+	info, err := os.Lstat(dir)
+	return err != nil || !info.Mode().IsDir()
+}
+
+// removeLocal deletes what has been moved: a file, a link or an empty directory.
+func removeLocal(path string) error {
+	if err := os.Remove(path); err != nil {
+		return skippedLocal(path, fmt.Errorf("it was sent but cannot be deleted: %w", withoutPath(err)))
+	}
+	return nil
 }
 
 // skippedLocal reports a local file or directory that could not be sent.

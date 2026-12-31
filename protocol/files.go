@@ -264,7 +264,8 @@ func (p *PacketConn) MkDir(name string) error {
 	return nil
 }
 
-func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
+// SendFile returns true if the file was sent. When moving, it is then deleted.
+func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, move bool, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
 	if err := checkPath(remoteName); err != nil {
 		return false, err
 	}
@@ -272,6 +273,9 @@ func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, 
 		return false, err
 	}
 	transferred, err := p.sendOneFile(localPath, remoteName, params, onOpen, progress)
+	if move && transferred {
+		err = removeLocal(localPath)
+	}
 	if err != nil {
 		log.Printf("sendOneFile error: %v — writing M_PEND", err)
 		p.WriteWord(M_PEND)
@@ -441,9 +445,10 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 	return true, nil
 }
 
-// SendDir returns false and a SkippedError if some of the files could not be
-// read or have too long paths for the server. The others were sent.
-func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
+// SendDir returns true if everything was sent, and a SkippedError if some of the
+// files could not be read or have too long paths for the server. When moving,
+// what was sent is deleted, and so are the directories if nothing is left there.
+func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, move bool, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
 	if err := checkPath(remoteName); err != nil {
 		return false, err
 	}
@@ -456,15 +461,15 @@ func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, on
 		p.WriteWord(M_PEND)
 		return false, skippedLocal(localDir, err)
 	}
-	if err := p.sendDirRecursive([]localItem{{path: localDir, info: info}}, remoteName, params, onOpen, progress, &skipped); err != nil {
+	complete, err := p.sendDirRecursive([]localItem{{path: localDir, info: info}}, remoteName, params, move, onOpen, progress, &skipped)
+	if err != nil {
 		p.WriteWord(M_PEND)
 		return false, err
 	}
 	if err := p.WriteWord(M_PEND); err != nil {
 		return false, err
 	}
-	err = skipped.Err()
-	return err == nil, err
+	return complete, skipped.Err()
 }
 
 func (p *PacketConn) sendMkdir(remoteName string) error {
@@ -483,31 +488,47 @@ func (p *PacketConn) sendMkdir(remoteName string) error {
 	return nil
 }
 
-// sendDirRecursive sends the last one of dirs, see readLocalDir.
-func (p *PacketConn) sendDirRecursive(dirs []localItem, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc, skipped *SkippedError) error {
+// sendDirRecursive sends the last one of dirs, see readLocalDir. It returns
+// true if nothing in it was skipped.
+func (p *PacketConn) sendDirRecursive(dirs []localItem, remoteName string, params *Parameters, move bool, onOpen OpenFileFunc, progress ProgressFunc, skipped *SkippedError) (complete bool, err error) {
 	dir := dirs[len(dirs)-1].path
 	items, err := readLocalDir(dirs)
 	if err != nil {
-		return skipped.Collect(skippedLocal(dir, err))
+		return false, skipped.Collect(skippedLocal(dir, err))
 	}
 	if err := p.sendMkdir(remoteName); err != nil {
-		return err
+		return false, err
 	}
+	// Of a link just the link is deleted, not the files it leads to.
+	moveItems := move && !isLink(dir)
+	complete = true
 	for _, item := range items {
 		childRemote := remoteName + "/" + filepath.Base(item.path)
+		sent := false
 		switch {
 		case item.err != nil:
 			err = skippedLocal(item.path, item.err)
 		case checkPath(childRemote) != nil:
 			err = skippedLocal(item.path, errPathTooLong)
 		case item.info.IsDir():
-			err = p.sendDirRecursive(append(dirs, item), childRemote, params, onOpen, progress, skipped)
+			sent, err = p.sendDirRecursive(append(dirs, item), childRemote, params, moveItems, onOpen, progress, skipped)
 		default:
-			_, err = p.sendOneFile(item.path, childRemote, params, onOpen, progress)
+			sent, err = p.sendOneFile(item.path, childRemote, params, onOpen, progress)
+			if moveItems && sent {
+				err = removeLocal(item.path)
+			}
+		}
+		if err != nil || !sent {
+			complete = false
 		}
 		if err := skipped.Collect(err); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	if move && complete {
+		if err := removeLocal(dir); err != nil {
+			return false, skipped.Collect(err)
+		}
+	}
+	return complete, nil
 }

@@ -290,13 +290,14 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 }
 
 // sendPath uploads a local file or directory into the current remote directory.
-func sendPath(conn *protocol.PacketConn, path string, isDir bool, params *protocol.Parameters, dlg *TransferDialog) (transferred bool, err error) {
+// When moving, what was sent is deleted.
+func sendPath(conn *protocol.PacketConn, path string, isDir bool, params *protocol.Parameters, move bool, dlg *TransferDialog) (transferred bool, err error) {
 	name := filepath.Base(path)
 	onOpen := func(name string, size int64) { dlg.SetFileName(name) }
 	if isDir {
-		transferred, err = conn.SendDir(path, name, params, onOpen, dlg.Update)
+		transferred, err = conn.SendDir(path, name, params, move, onOpen, dlg.Update)
 	} else {
-		transferred, err = conn.SendFile(path, name, params, onOpen, dlg.Update)
+		transferred, err = conn.SendFile(path, name, params, move, onOpen, dlg.Update)
 	}
 	if err != nil {
 		err = fmt.Errorf("upload %s failed: %w", name, err)
@@ -348,12 +349,9 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 				continue
 			}
 			localPath := filepath.Join(localDir, e.Name)
-			transferred, err := sendPath(conn, localPath, e.IsDir, params, dlg)
+			_, err := sendPath(conn, localPath, e.IsDir, params, move, dlg)
 			if err := skipped.Collect(err); err != nil {
 				return err
-			}
-			if move && transferred {
-				_ = os.Remove(localPath)
 			}
 		}
 		return skipped.Err()
@@ -396,7 +394,7 @@ func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			_, err := sendPath(conn, path, isDir[i], params, dlg)
+			_, err := sendPath(conn, path, isDir[i], params, false, dlg)
 			if err := skipped.Collect(err); err != nil {
 				return err
 			}

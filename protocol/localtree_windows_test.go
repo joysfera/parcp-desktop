@@ -55,10 +55,13 @@ func TestSendDirWithJunctions(t *testing.T) {
 	defer exec.Command("icacls", denied, "/remove:d", "*S-1-1-0", "/L").Run()
 
 	p, s := connect(echo("D"), echo("D/allowed"), echo("D/allowed/song"), M_OK, echo("D/z"), M_OK)
-	_, err := p.SendDir(d, "D", params(), nil, nil)
+	_, err := p.SendDir(d, "D", params(), true, nil, nil)
 	t.Log(err)
 	checkSkipped(t, err, "My-Music")
 	s.check(t, M_PSTART, M_MD, "D", M_MD, "D/allowed",
 		M_PUT, "D/allowed/song", uint32(0), uint32(0), mode,
 		M_PUT, "D/z", uint32(0), uint32(0), mode, M_PEND)
+	if got := tree(t, tmp); got != "D D/My-Music Music Music/song" {
+		t.Errorf("left after moving: %s", got)
+	}
 }

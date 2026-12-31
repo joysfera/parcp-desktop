@@ -164,3 +164,47 @@ func TestOverwriteTextDownload(t *testing.T) {
 		}
 	}
 }
+
+// Moving a folder to the server leaves here just the skipped file.
+func TestMoveFolderToServer(t *testing.T) {
+	for _, move := range []bool{true, false} {
+		st, srv, _ := setup(t)
+		dir := t.TempDir()
+		os.Mkdir(filepath.Join(dir, "D"), 0755)
+		for _, name := range []string{"a", "b"} {
+			os.WriteFile(filepath.Join(dir, "D", name), nil, 0644)
+		}
+		st.left.onEnterDir(dir)
+		done := run(func() {
+			srv.expect("M_PSTART", protocol.M_PSTART)
+			srv.expect("M_MD", protocol.M_MD)
+			srv.str()
+			for _, reply := range []uint16{protocol.M_OK, protocol.M_OSKIP} {
+				srv.expect("M_PUT", protocol.M_PUT)
+				srv.str()
+				srv.long()
+				srv.long()
+				srv.long()
+				srv.putWord(reply)
+			}
+			srv.expect("M_PEND", protocol.M_PEND)
+			srv.expect("M_DIR", protocol.M_DIR)
+			srv.str()
+			srv.word()
+			srv.putStr("")
+		})
+		entries := []protocol.DirEntry{{Name: "D", IsDir: true}}
+		if move {
+			st.doMoveEntries(st.left, entries, st.transferParams(), 0)
+		} else {
+			st.doCopyEntries(st.left, entries, 0)
+		}
+		wait(t, "server", done)
+		idleOp(t, st)
+		_, errA := os.Stat(filepath.Join(dir, "D", "a"))
+		_, errB := os.Stat(filepath.Join(dir, "D", "b"))
+		if os.IsNotExist(errA) != move || errB != nil {
+			t.Errorf("move %v: a: %v, b: %v", move, errA, errB)
+		}
+	}
+}

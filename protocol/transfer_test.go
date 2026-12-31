@@ -318,7 +318,7 @@ func TestSendFile(t *testing.T) {
 	writeFile(t, path, "hello", time.Unix(-1000, 0))
 	stat, _ := os.Stat(path)
 	p, s := connect(echo("A"), M_OK, uint32(5), M_OK)
-	if ok, err := p.SendFile(path, "A", params(), nil, nil); !ok || err != nil {
+	if ok, err := p.SendFile(path, "A", params(), false, nil, nil); !ok || err != nil {
 		t.Errorf("got %v %v", ok, err)
 	}
 	s.check(t, M_PSTART, M_PUT, "A", uint32(5), uint32(0), uint32(stat.Mode().Perm()), uint32(5), []byte("hello"), M_PEND)
@@ -331,7 +331,7 @@ func TestSendFileBecomesShorter(t *testing.T) {
 	stat, _ := os.Stat(path)
 	p, s := connect(echo("A"), M_OK, uint32(0))
 	shorten := func(string, int64) { os.Truncate(path, 0) }
-	if ok, err := p.SendFile(path, "A", params(), shorten, nil); ok || err == nil {
+	if ok, err := p.SendFile(path, "A", params(), false, shorten, nil); ok || err == nil {
 		t.Errorf("got %v %v", ok, err)
 	}
 	s.check(t, M_PSTART, M_PUT, "A", uint32(5), uint32(1000), uint32(stat.Mode().Perm()), uint32(0), M_PEND)
@@ -345,8 +345,8 @@ func TestTooLongPaths(t *testing.T) {
 	p.Delete(long, nil)
 	p.GetFilesInfo(long, false)
 	p.ReceiveFile(t.TempDir(), long, params(), false, nil, nil)
-	p.SendFile("x", long, params(), nil, nil)
-	p.SendDir("x", long, params(), nil, nil)
+	p.SendFile("x", long, params(), false, nil, nil)
+	p.SendDir("x", long, params(), false, nil, nil)
 	s.check(t) // nothing at all
 
 	dir := t.TempDir()
@@ -356,7 +356,7 @@ func TestTooLongPaths(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "z"), "", time.Unix(0, 0))
 	stat, _ := os.Stat(filepath.Join(dir, "z"))
 	p, s = connect(echo(remote), echo(remote+"/z"), M_OK)
-	ok, err := p.SendDir(dir, remote, params(), nil, nil)
+	ok, err := p.SendDir(dir, remote, params(), false, nil, nil)
 	if ok || len(skippedFiles(err)) != 1 {
 		t.Errorf("got %v %v", ok, err)
 	}
