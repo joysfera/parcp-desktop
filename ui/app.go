@@ -137,15 +137,7 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 			state.left.SetCursorByName(filepath.Base(curr))
 		}
 	}
-	state.right.onEnterDir = func(path string) {
-		if state.conn != nil && !state.busy() {
-			curr := state.right.CurrentPath()
-			state.remoteListDir(path)
-			if filepath.Dir(curr) == path {
-				state.right.SetCursorByName(filepath.Base(curr))
-			}
-		}
-	}
+	state.right.onEnterDir = state.enterRemoteDir
 	state.left.onActivate = func() { state.setActivePanel(0) }
 	state.right.onActivate = func() { state.setActivePanel(1) }
 	state.left.onFocusRequested = func() { state.setActivePanel(0) }

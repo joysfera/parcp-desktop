@@ -128,3 +128,42 @@ func TestAdapterUnpluggedWhileWaiting(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A slow command must not block the window, and tells what is going on.
+func TestSlowDirectoryChange(t *testing.T) {
+	st, srv, tr := setupSlow(t)
+	st.right.SetPath("/C/SUB")
+	started := make(chan struct{})
+	go func() {
+		srv.expect("M_CD", protocol.M_CD)
+		n := srv.word()
+		tr.busy.Store(false)
+		srv.putWord(n)
+		tr.busy.Store(true)
+		srv.read(int(n))
+		close(started)
+	}()
+	wait(t, "the window", run(func() { st.right.onEnterDir("/C") }))
+	op := st.op
+	wait(t, "M_CD", started)
+	time.Sleep(shortOpDelay + 200*time.Millisecond)
+	if !st.busy() || st.w.Canvas().Overlays().Top() == nil {
+		t.Error("the user is not told about the wait")
+	}
+	go func() {
+		tr.busy.Store(false)
+		srv.putWord(protocol.M_OK)
+		srv.putStr("/C")
+		srv.expect("M_DIR", protocol.M_DIR)
+		srv.str()
+		srv.word()
+		srv.putStr("0 bytes in 0 files\n")
+	}()
+	wait(t, "the directory", op.done)
+	if st.busy() || st.w.Canvas().Overlays().Top() != nil {
+		t.Error("still waiting")
+	}
+	if got := st.right.CurrentPath(); got != "/C" {
+		t.Errorf("shows %q", got)
+	}
+}

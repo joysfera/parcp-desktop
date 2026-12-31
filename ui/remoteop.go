@@ -3,8 +3,10 @@ package ui
 import (
 	"context"
 	"log"
+	"time"
 
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/joysfera/parcp-desktop/protocol"
 )
@@ -52,6 +54,45 @@ func (s *AppState) runRemoteOp(title, name string, after func(),
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	dlg := NewTransferDialog(s.w, title, name, cancel)
+	dlg.Show()
+	s.startOp(ctx, cancel, title, dlg.Hide, after, func(conn *protocol.PacketConn) error {
+		return work(ctx, conn, dlg)
+	})
+}
+
+// shortOpDelay is how long a short operation runs before the user is told.
+const shortOpDelay = 500 * time.Millisecond
+
+// runShortOp is runRemoteOp for a single command, which cannot be cancelled and
+// is usually over at once. The server may have to wait for its disk, though.
+func (s *AppState) runShortOp(title string, after func(), work func(conn *protocol.PacketConn) error) {
+	if !s.canUseRemote() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	popup := widget.NewModalPopUp(widget.NewLabel(title+"..."), s.w.Canvas())
+	finished, settled := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(settled)
+		select {
+		case <-finished:
+		case <-time.After(shortOpDelay):
+			popup.Show()
+		}
+	}()
+	hide := func() {
+		close(finished)
+		<-settled
+		popup.Hide()
+	}
+	s.startOp(ctx, cancel, title, hide, after, work)
+}
+
+// startOp is the common part of the operations. The caller has checked that
+// the connection is free. hide removes what the user sees during the work.
+func (s *AppState) startOp(ctx context.Context, cancel context.CancelFunc, title string, hide, after func(),
+	work func(conn *protocol.PacketConn) error) {
 	op := &remoteOp{cancel: cancel, done: make(chan struct{})}
 	s.opMu.Lock()
 	s.op = op
@@ -59,14 +100,11 @@ func (s *AppState) runRemoteOp(title, name string, after func(),
 
 	conn := s.conn
 	conn.Ctx = ctx
-	dlg := NewTransferDialog(s.w, title, name, cancel)
-	dlg.Show()
-
 	go func() {
 		defer cancel()
-		err := work(ctx, conn, dlg)
+		err := work(conn)
 		conn.Ctx = nil
-		dlg.Hide()
+		hide()
 		if err != nil {
 			log.Printf("%s: %v", title, err)
 			if ctx.Err() == nil {

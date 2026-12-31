@@ -439,10 +439,16 @@ func (s *AppState) mkdirInActive() {
 			return
 		}
 		if active.remote {
-			_ = s.conn.MkDir(name)
-		} else {
-			_ = os.Mkdir(filepath.Join(active.CurrentPath(), name), 0755)
+			after := func() {
+				s.refreshPanel(1)
+				active.SetCursorByName(name)
+			}
+			s.runShortOp("Creating directory", after, func(conn *protocol.PacketConn) error {
+				return conn.MkDir(name)
+			})
+			return
 		}
+		_ = os.Mkdir(filepath.Join(active.CurrentPath(), name), 0755)
 		s.refreshPanel(s.active)
 		active.SetCursorByName(name)
 	}
@@ -578,23 +584,28 @@ func (s *AppState) refresh() {
 	s.refreshPanel(1)
 }
 
-func (s *AppState) remoteListDir(path string) {
-	if s.conn == nil {
+// enterRemoteDir changes the directory of the server and shows it.
+func (s *AppState) enterRemoteDir(path string) {
+	if s.conn == nil || s.busy() {
 		return
 	}
-	ok, newPath, err := s.conn.ChangeDir(path)
-	if err != nil {
-		return
-	}
-	if !ok {
-		return
-	}
-	entries, summary, err := s.conn.ListDir(newPath)
-	if err != nil {
-		return
-	}
-	s.right.SetEntries(newPath, entries)
-	s.right.SetRemoteSummary(summary)
+	previous := s.right.CurrentPath()
+	s.runShortOp("Opening directory", func() {}, func(conn *protocol.PacketConn) error {
+		ok, newPath, err := conn.ChangeDir(path)
+		if err != nil || !ok {
+			return err
+		}
+		entries, summary, err := conn.ListDir(newPath)
+		if err != nil {
+			return err
+		}
+		s.right.SetEntries(newPath, entries)
+		s.right.SetRemoteSummary(summary)
+		if filepath.Dir(previous) == path {
+			s.right.SetCursorByName(filepath.Base(previous))
+		}
+		return nil
+	})
 }
 
 func (s *AppState) setActivePanel(idx int) {
