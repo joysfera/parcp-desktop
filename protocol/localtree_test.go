@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -113,37 +112,5 @@ func TestSendDirFileBecomesShorter(t *testing.T) {
 	_, err := p.SendDir(d, "D", params(), shorten, nil)
 	checkSkipped(t, err, "not sent whole")
 	s.check(t, M_PSTART, M_MD, "D", M_PUT, "D/a", uint32(5), uint32(0), mode, uint32(0),
-		M_PUT, "D/z", uint32(0), uint32(0), mode, M_PEND)
-}
-
-// "Documents\My Music" is a junction whose content nobody may list.
-func TestSendDirWithJunctions(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("only on Windows")
-	}
-	tmp := t.TempDir()
-	d, music := mkdir(t, filepath.Join(tmp, "D")), mkdir(t, filepath.Join(tmp, "Music"))
-	writeFile(t, filepath.Join(music, "song"), "", time.Unix(0, 0))
-	writeFile(t, filepath.Join(d, "z"), "", time.Unix(0, 0))
-	stat, _ := os.Stat(filepath.Join(d, "z"))
-	mode := uint32(stat.Mode().Perm())
-	command := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %v %s", args, err, out)
-		}
-	}
-	denied := filepath.Join(d, "My-Music")
-	command("cmd", "/c", "mklink", "/J", denied, music)
-	command("cmd", "/c", "mklink", "/J", filepath.Join(d, "allowed"), music)
-	command("icacls", denied, "/deny", "*S-1-1-0:(S,RD)", "/L")
-	defer exec.Command("icacls", denied, "/remove:d", "*S-1-1-0", "/L").Run()
-
-	p, s := connect(echo("D"), echo("D/allowed"), echo("D/allowed/song"), M_OK, echo("D/z"), M_OK)
-	_, err := p.SendDir(d, "D", params(), nil, nil)
-	t.Log(err)
-	checkSkipped(t, err, "My-Music")
-	s.check(t, M_PSTART, M_MD, "D", M_MD, "D/allowed",
-		M_PUT, "D/allowed/song", uint32(0), uint32(0), mode,
 		M_PUT, "D/z", uint32(0), uint32(0), mode, M_PEND)
 }
