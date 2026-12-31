@@ -6,9 +6,8 @@ files of the other computer on the right.
 
 ![PARCP Desktop with local files on the left and a drive of an Atari on the right](docs/screenshot.png)
 
-It is a graphical client for [PARCP](https://github.com/joysfera/parcp), which
-has been connecting computers over their parallel ports since 1996, and it runs
-on Windows, macOS and Linux.
+This is [PARCP](https://github.com/joysfera/parcp), connecting computers since
+1996, now as a modern graphical application for Windows, macOS and Linux.
 
 ## What you need
 
