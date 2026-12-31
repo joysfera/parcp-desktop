@@ -202,7 +202,7 @@ func (s *AppState) copyActiveToOther() {
 	var totalFiles int
 	var msg string
 	if s.cfg.Transfer.CheckInfo {
-		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params)
+		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params, true)
 		msg = fmt.Sprintf("Copy %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
 		msg = "Copy file(s)?"
@@ -214,7 +214,8 @@ func (s *AppState) copyActiveToOther() {
 	s.doCopyEntries(active, entries, totalBytes)
 }
 
-// getLocalFilesInfo recursively counts files in a local path.
+// getLocalFilesInfo recursively counts files in a local path. It does not
+// follow links, so it is for deleting. See also protocol.LocalDirInfo.
 // Matches C's process_files_rec with PROCESS_INFO (parcp.c:1827-1970).
 func getLocalFilesInfo(root string) (files int, bytes int64, folders int) {
 	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -241,7 +242,8 @@ func getLocalFilesInfo(root string) (files int, bytes int64, folders int) {
 // collectInfo pre-counts entries and sends totals to the server.
 // Matches C's zjistit_kompletni_info + send_collected_info (shell.c:853-864, parcp.c:1508-1516).
 // For local source always pre-counts; for remote source only when params.CheckInfo is set.
-func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters) (totalBytes int64, totalFiles int, totalFolders int) {
+// Links to local directories are followed only if followLinks is set.
+func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, params *protocol.Parameters, followLinks bool) (totalBytes int64, totalFiles int, totalFolders int) {
 	if active.remote && !params.CheckInfo {
 		return 0, 0, 0
 	}
@@ -270,7 +272,11 @@ func (s *AppState) collectInfo(active *FilePanel, entries []protocol.DirEntry, p
 	} else {
 		for _, e := range entries {
 			if e.IsDir {
-				f, b, dirs := getLocalFilesInfo(filepath.Join(active.CurrentPath(), e.Name))
+				count := getLocalFilesInfo
+				if followLinks {
+					count = protocol.LocalDirInfo
+				}
+				f, b, dirs := count(filepath.Join(active.CurrentPath(), e.Name))
 				totalFiles += f; totalBytes += b; totalFolders += dirs
 			} else {
 				totalFiles++; totalBytes += e.Size
@@ -319,7 +325,7 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 		return
 	}
 	if totalBytes == 0 {
-		totalBytes, _, _ = s.collectInfo(active, entries, params)
+		totalBytes, _, _ = s.collectInfo(active, entries, params, true)
 	}
 	localDir := active.CurrentPath()
 	after := func() {
@@ -375,7 +381,7 @@ func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
 				continue // sending it reports the error
 			}
 			if isDir[i] = info.IsDir(); isDir[i] {
-				_, b, _ := getLocalFilesInfo(path)
+				_, b, _ := protocol.LocalDirInfo(path)
 				totalBytes += b
 			} else {
 				totalBytes += info.Size()
@@ -415,7 +421,7 @@ func (s *AppState) moveActiveToOther() {
 	var totalFiles int
 	var msg string
 	if s.cfg.Transfer.CheckInfo {
-		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params)
+		totalBytes, totalFiles, _ = s.collectInfo(active, entries, params, true)
 		msg = fmt.Sprintf("Move %d files? (total size %s)", totalFiles, formatSize(totalBytes))
 	} else {
 		msg = "Move file(s)?"
@@ -509,7 +515,7 @@ func (s *AppState) downloadSelected() {
 		if err != nil || uri == nil {
 			return
 		}
-		totalBytes, _, _ := s.collectInfo(active, entries, params)
+		totalBytes, _, _ := s.collectInfo(active, entries, params, true)
 		s.doEntries(active, entries, params, "Downloading", false, totalBytes, uri.Path())
 	}, s.w)
 	dlg.Show()
@@ -538,7 +544,7 @@ func (s *AppState) deleteSelected() {
 	_, totalFiles, totalFolders := s.collectInfo(active, entries, &protocol.Parameters{
 		CheckInfo:   s.cfg.Transfer.CheckInfo,
 		ArchiveMode: false,
-	})
+	}, false)
 	if totalFiles > 0 || totalFolders > 0 {
 		confirmMsg = fmt.Sprintf("Delete %d files in %d folders?", totalFiles, totalFolders)
 	}

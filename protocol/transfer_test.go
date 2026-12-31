@@ -357,7 +357,7 @@ func TestTooLongPaths(t *testing.T) {
 	stat, _ := os.Stat(filepath.Join(dir, "z"))
 	p, s = connect(echo(remote), echo(remote+"/z"), M_OK)
 	ok, err := p.SendDir(dir, remote, params(), nil, nil)
-	if !ok || len(skippedFiles(err)) != 1 {
+	if ok || len(skippedFiles(err)) != 1 {
 		t.Errorf("got %v %v", ok, err)
 	}
 	s.check(t, M_PSTART, M_MD, remote, M_PUT, remote+"/z", uint32(0), uint32(0), uint32(stat.Mode().Perm()), M_PEND)

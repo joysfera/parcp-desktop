@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -876,8 +877,14 @@ func ListLocalDir(path string) ([]protocol.DirEntry, error) {
 
 	var result []protocol.DirEntry
 	for _, e := range entries {
+		name := e.Name()
+		if e.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			if target, err := os.Stat(filepath.Join(path, name)); err == nil {
+				e = target
+			}
+		}
 		entry := protocol.DirEntry{
-			Name:  e.Name(),
+			Name:  name,
 			Size:  e.Size(),
 			IsDir: e.IsDir(),
 			Date:  e.ModTime().Format("2006/01/02 15:04"),

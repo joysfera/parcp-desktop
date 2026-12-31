@@ -282,17 +282,13 @@ func (p *PacketConn) SendFile(localPath, remoteName string, params *Parameters, 
 	return transferred, nil
 }
 
+// sendOneFile returns a SkippedError if the local file cannot be read.
 func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
-	f, err := os.Open(localPath)
+	f, stat, err := openLocalFile(localPath)
 	if err != nil {
-		return false, fmt.Errorf("open local file: %w", err)
+		return false, skippedLocal(localPath, err)
 	}
 	defer f.Close()
-
-	stat, err := f.Stat()
-	if err != nil {
-		return false, fmt.Errorf("stat local file: %w", err)
-	}
 
 	if err := p.WriteWord(M_PUT); err != nil {
 		return false, err
@@ -379,7 +375,7 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 				return false, fmt.Errorf("block length echo mismatch: sent %d, got %d", n, echo)
 			}
 			if n == 0 {
-				return false, fmt.Errorf("read local file: %w", readErr)
+				return false, skippedLocal(localPath, fmt.Errorf("it was not sent whole: %w", withoutPath(readErr)))
 			}
 
 			acked := false
@@ -426,7 +422,8 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 	return true, nil
 }
 
-// SendDir returns a SkippedError if some paths are too long for the server.
+// SendDir returns false and a SkippedError if some of the files could not be
+// read or have too long paths for the server. The others were sent.
 func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc) (bool, error) {
 	if err := checkPath(remoteName); err != nil {
 		return false, err
@@ -435,14 +432,20 @@ func (p *PacketConn) SendDir(localDir, remoteName string, params *Parameters, on
 		return false, err
 	}
 	var skipped SkippedError
-	if err := p.sendDirRecursive(localDir, remoteName, params, onOpen, progress, &skipped); err != nil {
+	info, err := os.Stat(localDir)
+	if err != nil {
+		p.WriteWord(M_PEND)
+		return false, skippedLocal(localDir, err)
+	}
+	if err := p.sendDirRecursive([]localItem{{path: localDir, info: info}}, remoteName, params, onOpen, progress, &skipped); err != nil {
 		p.WriteWord(M_PEND)
 		return false, err
 	}
 	if err := p.WriteWord(M_PEND); err != nil {
 		return false, err
 	}
-	return true, skipped.Err()
+	err = skipped.Err()
+	return err == nil, err
 }
 
 func (p *PacketConn) sendMkdir(remoteName string) error {
@@ -461,29 +464,30 @@ func (p *PacketConn) sendMkdir(remoteName string) error {
 	return nil
 }
 
-func (p *PacketConn) sendDirRecursive(localDir, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc, skipped *SkippedError) error {
+// sendDirRecursive sends the last one of dirs, see readLocalDir.
+func (p *PacketConn) sendDirRecursive(dirs []localItem, remoteName string, params *Parameters, onOpen OpenFileFunc, progress ProgressFunc, skipped *SkippedError) error {
+	dir := dirs[len(dirs)-1].path
+	items, err := readLocalDir(dirs)
+	if err != nil {
+		return skipped.Collect(skippedLocal(dir, err))
+	}
 	if err := p.sendMkdir(remoteName); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(localDir)
-	if err != nil {
-		return err
-	}
-	for _, ent := range entries {
-		childLocal := filepath.Join(localDir, ent.Name())
-		childRemote := filepath.ToSlash(filepath.Join(remoteName, ent.Name()))
-		if checkPath(childRemote) != nil {
-			skipped.add(childRemote, errPathTooLong.Error())
-			continue
+	for _, item := range items {
+		childRemote := remoteName + "/" + filepath.Base(item.path)
+		switch {
+		case item.err != nil:
+			err = skippedLocal(item.path, item.err)
+		case checkPath(childRemote) != nil:
+			err = skippedLocal(item.path, errPathTooLong)
+		case item.info.IsDir():
+			err = p.sendDirRecursive(append(dirs, item), childRemote, params, onOpen, progress, skipped)
+		default:
+			_, err = p.sendOneFile(item.path, childRemote, params, onOpen, progress)
 		}
-		if ent.IsDir() {
-			if err := p.sendDirRecursive(childLocal, childRemote, params, onOpen, progress, skipped); err != nil {
-				return err
-			}
-		} else {
-			if _, err := p.sendOneFile(childLocal, childRemote, params, onOpen, progress); err != nil {
-				return err
-			}
+		if err := skipped.Collect(err); err != nil {
+			return err
 		}
 	}
 	return nil
