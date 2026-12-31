@@ -61,6 +61,8 @@ const (
 	MAXSTRING = 260
 	MAXPATH   = 260
 	MAXFNAME  = 100
+	// the directory list is sent with 16-bit length
+	MAX_REMOTE_LINES = 511
 	DIRLINELEN = MAXFNAME + 10 + 1 + 16 + 1
 
 	VENDOR_ID  = 0x03eb

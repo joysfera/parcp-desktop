@@ -117,7 +117,7 @@ func SendParameters(p *PacketConn, params *Parameters) error {
 	if err := p.WriteLong(params.BlockSizeKB * KILO); err != nil {
 		return err
 	}
-	if err := p.WriteWord(params.DirbufLines); err != nil {
+	if err := p.WriteWord(min(params.DirbufLines, MAX_REMOTE_LINES)); err != nil {
 		return err
 	}
 	over := uint16(params.OverOlder) | (uint16(params.OverNewer) << 8)

@@ -81,11 +81,11 @@ func (s *AppState) showSettingsDialog() {
 	}
 
 	dirbufEntry := widget.NewEntry()
-	dirbufEntry.SetText(strconv.FormatUint(uint64(cfg.Transfer.DirbufLines), 10))
+	dirbufEntry.SetText(strconv.Itoa(min(int(cfg.Transfer.DirbufLines), protocol.MAX_REMOTE_LINES)))
 	dirbufEntry.Validator = func(s string) error {
 		v, err := strconv.ParseUint(s, 10, 16)
-		if err != nil || v == 0 {
-			return fmt.Errorf("invalid number")
+		if err != nil || v == 0 || v > protocol.MAX_REMOTE_LINES {
+			return fmt.Errorf("must be 1 to %d", protocol.MAX_REMOTE_LINES)
 		}
 		return nil
 	}
@@ -186,7 +186,7 @@ func (s *AppState) showSettingsDialog() {
 			cfg.Transfer.BlockSizeKB = uint32(v)
 		}
 		if v, err := strconv.ParseUint(dirbufEntry.Text, 10, 16); err == nil && v > 0 {
-			cfg.Transfer.DirbufLines = uint16(v)
+			cfg.Transfer.DirbufLines = uint16(min(v, protocol.MAX_REMOTE_LINES))
 		}
 		cfg.External = config.ExternalConfig{
 			ViewerPath: viewerEntry.Text,
