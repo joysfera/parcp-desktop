@@ -129,18 +129,21 @@ func (t *USBTransport) sendRaw(data []byte) error {
 }
 
 // GetBusy — matches C's get_busy: sends command 0x07, reads 6-byte info packet, returns BUSY (buf[3])
-func (t *USBTransport) GetBusy() bool {
+func (t *USBTransport) GetBusy() (bool, error) {
 	hdr := []byte{0x07, 0x00}
 	if err := t.sendRaw(hdr); err != nil {
-		return true // assume busy on error
+		return false, err
 	}
 	raw, err := t.recvRaw()
-	if err != nil || len(raw) < 4 {
-		return true
+	if err != nil {
+		return false, err
+	}
+	if len(raw) < 6 {
+		return false, fmt.Errorf("short response: %d bytes", len(raw))
 	}
 	busy := raw[3] != 0
 	log.Printf("getBusy: proto=%d fw=%d.%d busy=%v err=%d", raw[0], raw[1], raw[2], busy, raw[5])
-	return busy
+	return busy, nil
 }
 
 // set_mode(0) — matches C's SET_INPUT: command 0x05 with param 0 = INPUT
@@ -266,15 +269,15 @@ func (t *USBTransport) readLocked(data []byte) (int, error) {
 	for total < n {
 		raw, err := t.recvRaw()
 		if err != nil {
-			return total, err
+			return total, fmt.Errorf("%w (%v)", ErrNoResponse, err)
 		}
 		if len(raw) < 4 {
-			return total, fmt.Errorf("short response: %d bytes", len(raw))
+			return total, fmt.Errorf("%w (short response: %d bytes)", ErrNoResponse, len(raw))
 		}
 
 		dataCount := int(raw[0])
 		if dataCount <= 0 {
-			return total, fmt.Errorf("read_block got data_count=%d", dataCount)
+			return total, fmt.Errorf("%w (%d of %d bytes received)", ErrNoResponse, total, n)
 		}
 		avail := len(raw) - 4
 		if avail < 0 {

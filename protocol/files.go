@@ -595,6 +595,12 @@ func (p *PacketConn) receiveOneFileAfterMput(localBase, nameOverride, stripPrefi
 		remaining := size
 
 		for remaining > 0 {
+			// The other side may be reading the block from a slow device
+			// (floppy, network drive, disk that has to spin up).
+			// C receive_file: wait_before_read_in_transfer() → read_long()
+			if err := p.waitBeforeRead(); err != nil {
+				return err
+			}
 			lblock, err := p.ReadLong()
 			if err != nil {
 				return err

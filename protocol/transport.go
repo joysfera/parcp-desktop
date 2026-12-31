@@ -6,9 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"time"
 )
 
 var ErrDisconnected = errors.New("transport disconnected")
+
+// ErrNoResponse means that a read failed. The adapter waits 1 second for the
+// other side, the Timeout value of PARCP is not used with USB.
+var ErrNoResponse = errors.New("USB communication failed or the other side did not respond in time")
+
+// ErrAdapterLost means that the adapter itself does not respond.
+var ErrAdapterLost = errors.New("USB communication failed, check that the PARCP-USB adapter is connected")
 
 type Transport interface {
 	Write(data []byte) (int, error)
@@ -23,6 +31,18 @@ type TransportSetup interface {
 	SetStrobeHigh()
 	SetStrobeLow()
 }
+
+// busySignal is implemented by transports that can tell the state of BUSY.
+type busySignal interface {
+	GetBusy() (bool, error)
+}
+
+// The adapter is given up after this many failures in a row, i.e. after about
+// a second. The delay is used only after a failure.
+const (
+	busyRetries    = 20
+	busyRetryDelay = 50 * time.Millisecond
+)
 
 type PacketConn struct {
 	T        Transport
@@ -67,22 +87,35 @@ func (p *PacketConn) WriteWord(v uint16) error {
 //	until !GetBusy().
 //
 // We use runtime.Gosched() (no artificial time delay inside the loop).
+//
+// The wait has no time limit, the other side may be slow, but it ends when the
+// adapter does not respond (e.g. it was unplugged).
 func (p *PacketConn) waitBeforeRead() error {
 	if s, ok := p.T.(TransportSetup); ok {
 		s.SetModeInput()
 		s.SetStrobeLow()
 	}
 	// while (IS_READY) { ... }
+	g, ok := p.T.(busySignal)
+	if !ok {
+		// fallback for non-busy-query transport
+		return nil
+	}
+	failures := 0
 	for {
-		if g, ok := p.T.(interface{ GetBusy() bool }); ok {
-			if !g.GetBusy() {
-				// STROBE and BUSY are both LOW now
-				return nil
+		busy, err := g.GetBusy()
+		switch {
+		case err != nil:
+			if failures++; failures >= busyRetries {
+				return fmt.Errorf("%w (%v)", ErrAdapterLost, err)
 			}
-			runtime.Gosched()
-		} else {
-			// fallback for non-busy-query transport
+			time.Sleep(busyRetryDelay)
+		case !busy:
+			// STROBE and BUSY are both LOW now
 			return nil
+		default:
+			failures = 0
+			runtime.Gosched()
 		}
 	}
 }
@@ -190,5 +223,3 @@ func (p *PacketConn) WriteBlock(data []byte) error {
 func (p *PacketConn) ReadBlock(data []byte) error {
 	return p.T.ReadAll(data)
 }
-
-

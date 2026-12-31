@@ -313,7 +313,10 @@ type signalTransport struct {
 func (s *signalTransport) SetModeInput()  { s.log = append(s.log, "input") }
 func (s *signalTransport) SetStrobeHigh() { s.log = append(s.log, "high") }
 func (s *signalTransport) SetStrobeLow()  { s.log = append(s.log, "low") }
-func (s *signalTransport) GetBusy() bool  { s.log = append(s.log, "ready?"); return s.ready }
+func (s *signalTransport) GetBusy() (bool, error) {
+	s.log = append(s.log, "ready?")
+	return s.ready, nil
+}
 func (s *signalTransport) Write(b []byte) (int, error) {
 	s.log = append(s.log, "write")
 	return s.pipeTransport.Write(b)

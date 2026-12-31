@@ -69,8 +69,10 @@ func ClientHandshake(p *PacketConn) error {
 
 	// C client: if (! IS_READY) errexit("Server has NOT been started yet ...")
 	// Nothing has been sent at this point.
-	if g, ok := p.T.(interface{ GetBusy() bool }); ok && !g.GetBusy() {
-		return ErrServerNotReady
+	if g, ok := p.T.(busySignal); ok {
+		if busy, err := g.GetBusy(); err == nil && !busy {
+			return ErrServerNotReady
+		}
 	}
 
 	// C client: usleep(2*WAIT4CLIENT) = 200ms
