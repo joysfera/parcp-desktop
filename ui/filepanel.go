@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -382,7 +381,7 @@ func (p *FilePanel) handleDoubleTap(id int) {
 	if id >= 0 && id < len(p.displayed) {
 		if p.displayed[id].IsDir {
 			if p.onEnterDir != nil {
-				target := filepath.Join(p.path, p.displayed[id].Name)
+				target := p.childPath(p.displayed[id].Name)
 				p.onEnterDir(target)
 			}
 		} else {
@@ -606,7 +605,7 @@ func (p *FilePanel) ActivateCurrent() {
 		return
 	}
 	if cur.IsDir && p.onEnterDir != nil {
-		target := filepath.Join(p.path, cur.Name)
+		target := p.childPath(cur.Name)
 		p.onEnterDir(target)
 	}
 }

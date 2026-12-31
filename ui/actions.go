@@ -592,8 +592,11 @@ func (s *AppState) enterRemoteDir(path string) {
 	previous := s.right.CurrentPath()
 	s.runShortOp("Opening directory", func() {}, func(conn *protocol.PacketConn) error {
 		ok, newPath, err := conn.ChangeDir(path)
-		if err != nil || !ok {
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return fmt.Errorf("the server cannot open %s", path)
 		}
 		entries, summary, err := conn.ListDir(newPath)
 		if err != nil {
@@ -601,8 +604,8 @@ func (s *AppState) enterRemoteDir(path string) {
 		}
 		s.right.SetEntries(newPath, entries)
 		s.right.SetRemoteSummary(summary)
-		if filepath.Dir(previous) == path {
-			s.right.SetCursorByName(filepath.Base(previous))
+		if parent, name := remoteSplit(previous); parent == path {
+			s.right.SetCursorByName(name)
 		}
 		return nil
 	})
@@ -664,7 +667,7 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 	case fyne.KeyDown:
 		active.CursorDown()
 	case fyne.KeyLeft:
-		parent := filepath.Dir(active.CurrentPath())
+		parent := active.parentPath()
 		if active.onEnterDir != nil {
 			active.onEnterDir(parent)
 		}
@@ -679,7 +682,7 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 	case fyne.KeyReturn:
 		active.ActivateCurrent()
 	case fyne.KeyBackspace:
-		parent := filepath.Dir(active.CurrentPath())
+		parent := active.parentPath()
 		if active.onEnterDir != nil {
 			active.onEnterDir(parent)
 		}
