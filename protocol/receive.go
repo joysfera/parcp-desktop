@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -155,21 +156,25 @@ func (r *receiver) localPath(name string) string {
 	return filepath.Join(r.base, filepath.FromSlash(local))
 }
 
-// mayReplace decides about overwriting. Asking is not supported, such files
-// are skipped.
-func (r *receiver) mayReplace(path string, size, timestamp int64) bool {
+// overwrite decides about a file that may exist already.
+func (r *receiver) overwrite(name, path string, size int64, modTime time.Time) OverwriteAnswer {
 	stat, err := os.Stat(path)
 	if err != nil {
-		return true
+		return OverwriteYes
 	}
-	newer := stat.ModTime().Unix() > timestamp
-	if stat.ModTime().Unix() == timestamp {
-		newer = stat.Size() >= size
+	old, timestamp := stat.ModTime().Unix(), modTime.Unix()
+	over := r.params.OverOlder
+	if old > timestamp || old == timestamp && stat.Size() >= size {
+		over = r.params.OverNewer
 	}
-	if newer {
-		return r.params.OverNewer == 'R'
+	switch over {
+	case 'R':
+		return OverwriteYes
+	case 'S':
+		return OverwriteSkip
 	}
-	return r.params.OverOlder == 'R'
+	return r.params.ask(OverwriteQuestion{Name: name, NewSize: size, NewTime: modTime,
+		OldSize: stat.Size(), OldTime: stat.ModTime()})
 }
 
 // file is C receive_1_file(). After a failure both sides are still in step and
@@ -194,8 +199,14 @@ func (r *receiver) file() (name string, failure, err error) {
 
 	modTime := fileTime(timestamp)
 	path := r.localPath(name)
-	if path == "" || !r.mayReplace(path, size, modTime.Unix()) {
+	if path == "" {
 		return name, nil, r.p.WriteWord(M_OSKIP)
+	}
+	switch r.overwrite(name, path, size, modTime) {
+	case OverwriteSkip:
+		return name, nil, r.p.WriteWord(M_OSKIP)
+	case OverwriteQuit:
+		return name, context.Canceled, r.p.WriteWord(M_OQUIT)
 	}
 	f, failure := createFile(path)
 	if failure != nil {

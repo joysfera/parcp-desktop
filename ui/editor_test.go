@@ -123,6 +123,25 @@ func TestUploadEditFromDrives(t *testing.T) {
 	wait(t, "server", done)
 }
 
+// The user has agreed to replacing the file already, so do not ask again.
+func TestUploadEditDoesNotAsk(t *testing.T) {
+	st, srv, _, e := setupEdit(t)
+	done := run(func() {
+		srv.expect("M_PSTART", protocol.M_PSTART)
+		srv.expect("M_PUT", protocol.M_PUT)
+		srv.str()
+		srv.long()
+		srv.long()
+		srv.long()
+		srv.putWord(protocol.M_OASK)
+		srv.expect("overwrite", protocol.M_OK)
+		srv.putWord(protocol.M_ERR) // the rest is in other tests
+		srv.expect("M_PEND", protocol.M_PEND)
+	})
+	upload(st, e, "new")
+	wait(t, "server", done)
+}
+
 func TestUploadEditSkippedByServer(t *testing.T) {
 	st, srv, _, e := setupEdit(t)
 	save(t, e, "new")

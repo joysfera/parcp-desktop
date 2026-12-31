@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"context"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -324,11 +325,26 @@ func (p *PacketConn) sendOneFile(localPath, remoteName string, params *Parameter
 	case M_ERR:
 		return false, fmt.Errorf("server error receiving file")
 	case M_OASK:
-		// concise: auto-skip on ask (full interactive Ask later)
-		if err := p.WriteWord(M_OSKIP); err != nil {
-			return false, err
+		switch params.ask(OverwriteQuestion{Name: remoteName, NewSize: stat.Size(), NewTime: stat.ModTime(), Upload: true}) {
+		case OverwriteYes:
+			if err := p.WriteWord(M_OK); err != nil {
+				return false, err
+			}
+			// C reads it directly, without wait_before_read()
+			if response, err = p.ReadWord(); err != nil {
+				return false, fmt.Errorf("read overwrite response: %w", err)
+			}
+			if response != M_OK {
+				return false, fmt.Errorf("server error receiving file")
+			}
+		case OverwriteQuit:
+			if err := p.WriteWord(M_OQUIT); err != nil {
+				return false, err
+			}
+			return false, context.Canceled
+		default:
+			return false, p.WriteWord(M_OSKIP)
 		}
-		return false, nil
 	case M_OK:
 	default:
 		return false, fmt.Errorf("unexpected response 0x%04x", response)

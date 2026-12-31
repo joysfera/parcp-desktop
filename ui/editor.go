@@ -299,6 +299,9 @@ func (s *AppState) sendEdit(conn *protocol.PacketConn, e *remoteEdit, data []byt
 	// The server compares the times, and its clock may be ahead of ours. The
 	// file must not look older than the one it replaces. FAT counts in 2 s.
 	params := s.transferParams()
+	params.AskOverwrite = func(protocol.OverwriteQuestion) protocol.OverwriteAnswer {
+		return protocol.OverwriteYes // the user has agreed to that already
+	}
 	mod := time.Now().Truncate(time.Second)
 	if oldest := e.serverMod.Add(2 * time.Second); mod.Before(oldest) {
 		mod = oldest

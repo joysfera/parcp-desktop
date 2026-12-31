@@ -100,8 +100,8 @@ You can also type a path into the field above the files.
 ## Good to know
 
 - **Existing files:** the settings say what happens to a file that already
-  exists: *Replace*, *Skip* or *Ask*. PARCP Desktop cannot ask yet, so *Ask*
-  skips the file. It is the default when the existing file is newer.
+  exists: *Replace*, *Skip* or *Ask*. By default, older files are replaced and
+  PARCP Desktop asks about the newer ones.
 - **Big folders:** the other computer lists 256 files of a folder by default.
   You can raise *Directory lines* in the settings up to 511, which takes more of
   its memory.

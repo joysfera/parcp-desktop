@@ -86,6 +86,9 @@ func (t *TransferDialog) SetFileName(name string) {
 	t.info.SetText("Starting...")
 }
 
+// Paused leaves time d out of the estimate of the remaining time.
+func (t *TransferDialog) Paused(d time.Duration) { t.startTime = t.startTime.Add(d) }
+
 func (t *TransferDialog) SetTotalBytes(n int64) {
 	t.mu.Lock()
 	t.totalBytes = n

@@ -23,6 +23,10 @@ type Parameters struct {
 
 	DirbufLines uint16
 	BlockSizeKB uint32
+
+	// AskOverwrite decides about files that both sides have if OverOlder or
+	// OverNewer is 'A'. It may take any time. Without it such files are skipped.
+	AskOverwrite func(OverwriteQuestion) OverwriteAnswer
 }
 
 func PackParameters(p *Parameters) uint16 {

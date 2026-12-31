@@ -335,6 +335,7 @@ func (s *AppState) doEntries(active *FilePanel, entries []protocol.DirEntry, par
 	}
 	s.runRemoteOp(title, "", after, func(ctx context.Context, conn *protocol.PacketConn, dlg *TransferDialog) error {
 		dlg.SetTotalBytes(totalBytes)
+		params.AskOverwrite = s.overwriteAsker(ctx, dlg)
 		var skipped protocol.SkippedError
 		for _, e := range entries {
 			if ctx.Err() != nil {
@@ -389,6 +390,7 @@ func (s *AppState) uploadPaths(paths []string, params *protocol.Parameters) {
 			}
 		}
 		dlg.SetTotalBytes(totalBytes)
+		params.AskOverwrite = s.overwriteAsker(ctx, dlg)
 		var skipped protocol.SkippedError
 		for i, path := range paths {
 			if ctx.Err() != nil {
