@@ -92,8 +92,10 @@ well, choose *File > Stop PARCP server*.
 | F3, F4 | View, edit |
 | F5, F6 | Copy, move to the other panel |
 | F7, F8 | Create a folder, delete |
+| F9 | Settings |
 | F10, Ctrl+Q | Quit |
 | Ctrl+R | Refresh |
+| 3 to 9, 0 | The same as F3 to F9 and F10 |
 
 With the mouse, click a file to select it and double-click a folder to open it.
 You can also type a path into the field above the files.

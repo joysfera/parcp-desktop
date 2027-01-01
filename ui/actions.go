@@ -796,6 +796,7 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		active.CursorToLast()
 	case fyne.KeyEscape:
 		s.clearSearch()
+		s.lastTyped = time.Time{}
 		s.refresh()
 	case fyne.KeyInsert:
 		active.ToggleSelect()
@@ -817,6 +818,8 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		s.mkdirInActive()
 	case fyne.KeyF8:
 		s.deleteSelected()
+	case fyne.KeyF9:
+		s.showSettingsDialog()
 	case fyne.KeyF10:
 		s.quit()
 	}

@@ -28,6 +28,7 @@ type AppState struct {
 	sink         *keySink
 	searchBuffer string
 	searchTimer  *time.Timer
+	lastTyped    time.Time // also of a letter that no file begins with
 
 	opMu      sync.Mutex // guards op and quitSince
 	op        *remoteOp  // running background operation, or nil
@@ -58,18 +59,28 @@ type keySink struct {
 	widget.BaseWidget
 	handler       func(*fyne.KeyEvent)
 	typeAhead     func(rune)
+	searching     func() bool // the user is typing a file name
 }
 
 func (k *keySink) FocusGained() {}
 func (k *keySink) FocusLost()   {}
+
+// functionKeys can be used instead of the function keys, like in PARCP.
+var functionKeys = map[rune]fyne.KeyName{
+	'3': fyne.KeyF3, '4': fyne.KeyF4, '5': fyne.KeyF5, '6': fyne.KeyF6,
+	'7': fyne.KeyF7, '8': fyne.KeyF8, '9': fyne.KeyF9, '0': fyne.KeyF10,
+}
+
 func (k *keySink) TypedRune(r rune) {
+	functionKey := functionKeys[r]
+	if k.searching != nil && k.searching() {
+		functionKey = "" // a digit in a name, e.g. DISK0, must not quit
+	}
 	switch {
-	case r >= '5' && r <= '8':
-		if k.handler == nil {
-			return
+	case functionKey != "":
+		if k.handler != nil {
+			k.handler(&fyne.KeyEvent{Name: functionKey})
 		}
-		names := map[rune]fyne.KeyName{'5': fyne.KeyF5, '6': fyne.KeyF6, '7': fyne.KeyF7, '8': fyne.KeyF8}
-		k.handler(&fyne.KeyEvent{Name: names[r]})
 	case r == '~':
 		if k.handler == nil {
 			return
@@ -153,6 +164,7 @@ func NewApp(a fyne.App, w fyne.Window) *AppState {
 	state.sink = &keySink{
 		handler:   state.keyHandler,
 		typeAhead: state.handleTypeAhead,
+		searching: func() bool { return time.Since(state.lastTyped) < searchTimeout },
 	}
 	state.searchTimer = time.AfterFunc(time.Hour, state.clearSearch)
 	state.searchTimer.Stop()
@@ -183,7 +195,7 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 	s.menuUpload = fyne.NewMenuItem("Upload a file…", s.uploadFiles)
 	s.menuDownld = fyne.NewMenuItem("Download to…", s.downloadSelected)
 	fileMenu := fyne.NewMenu("File",
-		fyne.NewMenuItem("Settings…", s.showSettingsDialog),
+		fyne.NewMenuItem("Settings…\tF9", s.showSettingsDialog),
 		fyne.NewMenuItemSeparator(),
 		s.menuConnect,
 		s.menuDisconn,
@@ -232,14 +244,14 @@ func (s *AppState) Content() fyne.CanvasObject {
 	}
 	s.btnCopy = button("F5 Copy", theme.ContentCopyIcon(), s.copyActiveToOther)
 	s.btnMove = button("F6 Move", theme.ContentCutIcon(), s.moveActiveToOther)
-	btnBar := container.NewGridWithRows(1,
+	btnBar := container.New(barLayout{},
 		button("F3 View", theme.VisibilityIcon(), s.viewFile),
 		button("F4 Edit", theme.DocumentCreateIcon(), s.editFile),
 		s.btnCopy,
 		s.btnMove,
 		button("F7 MkDir", theme.FolderNewIcon(), s.mkdirInActive),
 		button("F8 Delete", theme.DeleteIcon(), s.deleteSelected),
-		button("Settings", theme.SettingsIcon(), s.showSettingsDialog),
+		button("F9 Settings", theme.SettingsIcon(), s.showSettingsDialog),
 		button("F10 Quit", theme.CancelIcon(), s.quit),
 	)
 
@@ -256,6 +268,30 @@ func (s *AppState) Content() fyne.CanvasObject {
 	// Embed sink with zero size so it is in the content tree (focusable for Tab grab)
 	// without affecting layout at all. Buttons stay at bottom, panels fill as before.
 	return container.New(&keySinkLayout{}, realUI, s.sink)
+}
+
+// barLayout is a row of buttons over the whole width. Each of them gets what it
+// needs and an equal part of the rest.
+type barLayout struct{}
+
+func (barLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	size := fyne.NewSize(theme.Padding()*float32(len(objects)-1), 0)
+	for _, o := range objects {
+		size.Width += o.MinSize().Width
+		size.Height = max(size.Height, o.MinSize().Height)
+	}
+	return size
+}
+
+func (l barLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	extra := (size.Width - l.MinSize(objects).Width) / float32(len(objects))
+	var x float32
+	for _, o := range objects {
+		width := o.MinSize().Width + extra
+		o.Move(fyne.NewPos(x, 0))
+		o.Resize(fyne.NewSize(width, size.Height))
+		x += width + theme.Padding()
+	}
 }
 
 type keySinkLayout struct{}
@@ -302,12 +338,16 @@ func (s *AppState) refreshPanel(idx int) {
 	}
 }
 
+// searchTimeout is how long after a letter the next one continues the name.
+const searchTimeout = 1500 * time.Millisecond
+
 func (s *AppState) clearSearch() {
 	s.searchBuffer = ""
 	s.searchTimer.Stop()
 }
 
 func (s *AppState) handleTypeAhead(r rune) {
+	s.lastTyped = time.Now()
 	s.searchTimer.Stop()
 	active := s.activePanel()
 	s.searchBuffer += string(r)
@@ -319,7 +359,7 @@ func (s *AppState) handleTypeAhead(r rune) {
 	} else {
 		s.searchBuffer = s.searchBuffer[:len(s.searchBuffer)-1]
 	}
-	s.searchTimer.Reset(1500 * time.Millisecond)
+	s.searchTimer.Reset(searchTimeout)
 }
 
 // updateMenuStates grays out what cannot be used, like updateButtonStates.

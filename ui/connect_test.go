@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -137,7 +138,7 @@ func TestButtonBar(t *testing.T) {
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "F3 View,F4 Edit,F5 Copy,F6 Move,F7 MkDir,F8 Delete,Settings,F10 Quit" {
+	if got != "F3 View,F4 Edit,F5 Copy,F6 Move,F7 MkDir,F8 Delete,F9 Settings,F10 Quit" {
 		t.Errorf("buttons: %s", got)
 	}
 	// the keys must work after clicking a button
@@ -148,10 +149,59 @@ func TestButtonBar(t *testing.T) {
 	}
 }
 
+func TestF9OpensSettings(t *testing.T) {
+	st, _, _ := setup(t)
+	st.sink.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF9})
+	if st.w.Canvas().Overlays().Top() == nil {
+		t.Error("no settings")
+	}
+}
+
 func TestF10Quits(t *testing.T) {
 	st, srv, a := setup(t)
 	done := run(srv.expectQuit)
 	st.sink.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF10})
+	wait(t, "server", done)
+	wait(t, "exit", a.quit)
+}
+
+func TestDigitsAsFunctionKeys(t *testing.T) {
+	var got []string
+	searching := false
+	k := &keySink{
+		handler:   func(ev *fyne.KeyEvent) { got = append(got, string(ev.Name)) },
+		typeAhead: func(r rune) { got = append(got, string(r)) },
+		searching: func() bool { return searching },
+	}
+	for _, searching = range []bool{false, true} {
+		for _, r := range "0123456789" {
+			k.TypedRune(r)
+		}
+	}
+	if s := strings.Join(got, " "); s != "F10 1 2 F3 F4 F5 F6 F7 F8 F9 0 1 2 3 4 5 6 7 8 9" {
+		t.Errorf("got %s", s)
+	}
+}
+
+// Typing a file name with a zero must not quit, even if there is no such file.
+func TestZeroInFileName(t *testing.T) {
+	st, srv, a := setup(t)
+	st.left.SetEntries("/", []protocol.DirEntry{{Name: "A"}, {Name: "DISK1"}, {Name: "DISK0"}})
+	for _, name := range []string{"DISK0", "X0"} {
+		for _, r := range name {
+			st.sink.TypedRune(r)
+		}
+		if st.isQuitting() {
+			t.Fatalf("typing %s quits", name)
+		}
+		if cur := st.left.CursorEntry(); cur == nil || cur.Name != "DISK0" {
+			t.Errorf("after %s the cursor is at %v", name, cur)
+		}
+		st.clearSearch()
+	}
+	st.lastTyped = time.Now().Add(-searchTimeout)
+	done := run(srv.expectQuit)
+	st.sink.TypedRune('0')
 	wait(t, "server", done)
 	wait(t, "exit", a.quit)
 }
