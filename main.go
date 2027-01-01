@@ -27,6 +27,7 @@ func main() {
 		w.Canvas().Focus(sink)
 	}
 
+	a.Lifecycle().SetOnStarted(func() { go state.AutoConnect() })
 	a.Run()
 	state.Cleanup()
 }

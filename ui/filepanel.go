@@ -228,6 +228,7 @@ type FilePanel struct {
 
 	scroll      *container.Scroll
 	rowContent  *fyne.Container
+	placeholder *fyne.Container // in the middle of an empty panel
 	rows        []*fileRow
 	titleHeader *panelHeaderWidget
 	pathEdit    *widget.Entry
@@ -333,6 +334,7 @@ func NewFilePanel(remote bool) *FilePanel {
 		}
 	}
 
+	p.placeholder = container.NewCenter()
 	p.rowContent = container.NewVBox()
 	p.scroll = container.NewScroll(p.rowContent)
 	p.footerLabel = widget.NewLabel("")
@@ -773,7 +775,7 @@ func (p *FilePanel) CreateRenderer() fyne.WidgetRenderer {
 	content := container.NewBorder(
 		container.NewVBox(p.titleHeader, p.pathEdit),
 		p.footerLabel, nil, nil,
-		p.scroll,
+		container.NewStack(p.scroll, p.placeholder),
 	)
 	return widget.NewSimpleRenderer(content)
 }

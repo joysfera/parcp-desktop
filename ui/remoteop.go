@@ -71,22 +71,26 @@ func (s *AppState) runShortOp(title string, after func(), work func(conn *protoc
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	popup := widget.NewModalPopUp(widget.NewLabel(title+"..."), s.w.Canvas())
+	hide := showLater(shortOpDelay, widget.NewModalPopUp(widget.NewLabel(title+"..."), s.w.Canvas()))
+	s.startOp(ctx, cancel, title, hide, after, work)
+}
+
+// showLater shows the popup unless hide is called before the delay is over.
+func showLater(delay time.Duration, popup *widget.PopUp) (hide func()) {
 	finished, settled := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(settled)
 		select {
 		case <-finished:
-		case <-time.After(shortOpDelay):
+		case <-time.After(delay):
 			popup.Show()
 		}
 	}()
-	hide := func() {
+	return func() {
 		close(finished)
 		<-settled
 		popup.Hide()
 	}
-	s.startOp(ctx, cancel, title, hide, after, work)
 }
 
 // startOp is the common part of the operations. The caller has checked that

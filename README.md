@@ -51,17 +51,17 @@ If connecting still fails, unplug the adapter and plug it in again.
 
 1. Connect the adapter to both computers.
 2. Start the PARCP server on the other computer.
-3. Start PARCP Desktop, click **Connect** and choose the adapter.
+3. Start PARCP Desktop. It connects by itself if the server is ready, otherwise
+   click **Connect**.
 4. Select files in one panel and press **F5** to copy them to the other one.
 
 If you do not like file managers with two panels, you can do with the right one
 only:
 
-- To send files to the other computer, drop them on the window, or click
-  **Upload** and choose a file. They are copied to the folder that is open in the
-  right panel.
-- To get files from the other computer, select them in the right panel, click
-  **Download** and choose where to save them.
+- To send files to the other computer, drop them on the window, or use *Transfer >
+  Upload a file*. They are copied to the folder that is open in the right panel.
+- To get files from the other computer, select them in the right panel, use
+  *Transfer > Download to* and choose where to save them.
 
 When you quit, the server keeps waiting for another connection. To end it as
 well, choose *File > Stop PARCP server*.
@@ -74,7 +74,7 @@ well, choose *File > Stop PARCP server*.
   in your editor, PARCP Desktop offers to send it back
 - Supports drag & drop into its window: files and folders dropped from your file
   manager are copied to the open folder of the other computer. Dragging files out
-  of the window is not supported, use **Download** for that.
+  of the window is not supported, use *Transfer > Download to* for that.
 - Verifies the transferred data with checksums
 - Goes on when some files cannot be read, and lists them at the end
 - Can be controlled with the keyboard alone
@@ -92,7 +92,8 @@ well, choose *File > Stop PARCP server*.
 | F3, F4 | View, edit |
 | F5, F6 | Copy, move to the other panel |
 | F7, F8 | Create a folder, delete |
-| Ctrl+R, Ctrl+Q | Refresh, quit |
+| F10, Ctrl+Q | Quit |
+| Ctrl+R | Refresh |
 
 With the mouse, click a file to select it and double-click a folder to open it.
 You can also type a path into the field above the files.

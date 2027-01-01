@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -53,6 +54,9 @@ func (s *AppState) showConfirm(title, message string, okFn func()) {
 }
 
 func (s *AppState) showConnectDialog() {
+	if s.busy() {
+		return // connecting already
+	}
 	devices := protocol.EnumerateUSB()
 	if len(devices) == 0 {
 		log.Printf("no USB devices found")
@@ -95,16 +99,20 @@ func (s *AppState) showConnectDialog() {
 const startServerHint = "Start the PARCP Server on the other computer (usually an Atari) first.\n" +
 	"It has to be running and waiting before PARCP Desktop can connect."
 
-// handshake shows what the user has to do, also while it waits for the server:
+var errServerNotStarted = errors.New("The PARCP Server has not been started yet, or the cable is not connected.\n\n" + startServerHint)
+
+// connectingDelay keeps the instructions from flashing when there is no server.
+const connectingDelay = 100 * time.Millisecond
+
+// handshake shows what the user has to do while it waits for the server:
 // if the server stops responding half way, it may never end.
-func (s *AppState) handshake() error {
-	popup := widget.NewModalPopUp(container.NewPadded(
-		widget.NewLabel("Connecting to the PARCP Server...\n\n"+startServerHint)), s.w.Canvas())
-	popup.Show()
-	defer popup.Hide()
-	err := protocol.ClientHandshake(s.conn)
+func (s *AppState) handshake(conn *protocol.PacketConn) error {
+	hide := showLater(connectingDelay, widget.NewModalPopUp(container.NewPadded(
+		widget.NewLabel("Connecting to the PARCP Server...\n\n"+startServerHint)), s.w.Canvas()))
+	defer hide()
+	err := protocol.ClientHandshake(conn)
 	if errors.Is(err, protocol.ErrServerNotReady) {
-		return fmt.Errorf("The PARCP Server has not been started yet, or the cable is not connected.\n\n%s", startServerHint)
+		return errServerNotStarted
 	}
 	if err != nil {
 		return fmt.Errorf("The PARCP Server does not respond properly.\n\n%s\n\nDetails: %w", startServerHint, err)
@@ -112,59 +120,94 @@ func (s *AppState) handshake() error {
 	return nil
 }
 
-func (s *AppState) doConnect(index int) {
-	log.Printf("opening USB device %d", index)
-	transport, err := protocol.OpenUSB(index)
-	if err != nil {
-		log.Printf("USB open failed: %v", err)
-		dialog.ShowError(fmt.Errorf("USB connect failed: %w", err), s.w)
+// AutoConnect tries to connect once, after the start of the application. It is
+// silent if the adapter or the server is not ready.
+func (s *AppState) AutoConnect() {
+	index := autoDevice(protocol.EnumerateUSB(), s.cfg.Connection.DefaultSerial)
+	if index < 0 {
+		log.Printf("auto-connect: no adapter to use")
 		return
 	}
-	log.Printf("USB device opened OK")
-	s.transport = transport
-	s.conn = protocol.NewPacketConn(transport)
+	s.connect(true, func() (protocol.Transport, error) { return protocol.OpenUSB(index) })
+}
 
-	log.Printf("starting handshake")
-	if err := s.handshake(); err != nil {
+// autoDevice returns the index of the adapter to use without asking, or -1.
+// Of more adapters just the one from the configuration can be used: another
+// one may belong to a server running on this computer.
+func autoDevice(devices []protocol.DeviceInfo, serial string) int {
+	if serial == "" && len(devices) == 1 {
+		return 0
+	}
+	for i, d := range devices {
+		if serial != "" && d.SerialNumber == serial {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *AppState) doConnect(index int) {
+	s.connect(false, func() (protocol.Transport, error) { return protocol.OpenUSB(index) })
+	if s.sink != nil {
+		s.w.Canvas().Focus(s.sink) // the button that had the focus may be hidden now
+	}
+}
+
+// connect is an operation like those in remoteop.go, so nothing else can use
+// the connection until it is ready and quitting waits for it.
+func (s *AppState) connect(auto bool, open func() (protocol.Transport, error)) {
+	s.opMu.Lock()
+	if s.op != nil || s.conn != nil || !s.quitSince.IsZero() {
+		s.opMu.Unlock()
+		return
+	}
+	op := &remoteOp{cancel: func() {}, done: make(chan struct{})}
+	s.op = op
+	s.opMu.Unlock()
+	defer func() {
+		s.opMu.Lock()
+		s.op = nil
+		s.opMu.Unlock()
+		close(op.done)
+	}()
+
+	transport, err := open()
+	if err != nil {
+		log.Printf("USB open failed: %v", err)
+		if !auto {
+			dialog.ShowError(fmt.Errorf("USB connect failed: %w", err), s.w)
+		}
+		return
+	}
+	conn := protocol.NewPacketConn(transport)
+	if err := s.handshake(conn); err != nil {
 		log.Printf("handshake failed: %v", err)
-		s.transport.Close()
-		s.transport = nil
-		s.conn = nil
-		dialog.ShowError(err, s.w)
+		transport.Close()
+		if !auto || err != errServerNotStarted {
+			dialog.ShowError(err, s.w)
+		}
 		return
 	}
 	log.Printf("handshake OK")
 
-	features, err := protocol.ExchangeFeaturesClient(s.conn)
+	features, err := protocol.ExchangeFeaturesClient(conn)
 	if err != nil {
 		log.Printf("exchange features: %v", err)
+		transport.Close()
 		dialog.ShowError(fmt.Errorf("ExchangeFeatures failed: %w", err), s.w)
-		s.transport.Close()
-		s.transport = nil
-		s.conn = nil
 		return
 	}
-	s.conn.Features = features
+	conn.Features = features
 	log.Printf("exchange features OK: 0x%08x (longlong=%v)", features, protocol.HasLongLong(features))
 
 	params := s.transferParams()
-	// ensure block/checksum/keep come from cfg even if transferParams had defaults
-	if s.cfg.Transfer.BlockSizeKB != 0 {
-		params.BlockSizeKB = s.cfg.Transfer.BlockSizeKB
-	}
-	if params.OverOlder == 0 {
-		params.OverOlder = 'R'
-	}
-	if params.OverNewer == 0 {
-		params.OverNewer = 'A'
-	}
-	params.SendSubdir = s.cfg.Transfer.SendSubdir
-
 	log.Printf("sending parameters (blockSize=%dKB checksum=%v over=%c/%c subdir=%v)", params.BlockSizeKB, params.Checksum, params.OverOlder, params.OverNewer, params.SendSubdir)
-	if err := protocol.SendParameters(s.conn, params); err != nil {
+	if err := protocol.SendParameters(conn, params); err != nil {
 		log.Printf("send params: %v", err)
 	}
 
+	s.transport = transport
+	s.conn = conn
 	s.w.SetTitle("PARCP Desktop — Connected")
 	// Only while connected: Fyne queues the intercept behind other UI events,
 	// so during a stuck handshake it would make the window impossible to close.
@@ -173,13 +216,15 @@ func (s *AppState) doConnect(index int) {
 
 	// Get the actual remote starting path verbatim from the server using M_PWD.
 	// Do not issue M_CD here; just learn where we are and list it.
-	if pwd, err := s.conn.PWD(); err == nil {
+	if pwd, err := conn.PWD(); err == nil {
 		log.Printf("initial remote PWD: %s", pwd)
 		s.right.SetPath(pwd)
 	} else {
 		log.Printf("initial remote PWD failed: %v", err)
 	}
-	s.refreshPanel(1)
+	if !s.isQuitting() {
+		s.refreshPanel(1)
+	}
 }
 
 func (s *AppState) copyActiveToOther() {
@@ -772,6 +817,8 @@ func (s *AppState) keyHandler(ev *fyne.KeyEvent) {
 		s.mkdirInActive()
 	case fyne.KeyF8:
 		s.deleteSelected()
+	case fyne.KeyF10:
+		s.quit()
 	}
 }
 

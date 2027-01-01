@@ -269,7 +269,7 @@ func TestStopServer(t *testing.T) {
 	if st.conn != nil || st.transport != nil || st.busy() {
 		t.Error("still connected")
 	}
-	if st.btnConnect.Disabled() || !st.btnUpload.Disabled() {
+	if !st.btnConnect.Visible() || !st.btnCopy.Disabled() || !st.menuUpload.Disabled {
 		t.Error("the buttons do not show the disconnected state")
 	}
 	if st.menuConnect.Disabled || !st.menuStop.Disabled || !st.menuCopy.Disabled {
@@ -293,7 +293,7 @@ func TestHandshakeAdvisesToStartServer(t *testing.T) {
 		}
 		srv.putWord(0)
 	})
-	err := st.handshake()
+	err := st.handshake(st.conn)
 	wait(t, "server", done)
 	if err == nil || !strings.Contains(err.Error(), startServerHint) {
 		t.Errorf("the error does not tell what to do: %v", err)
@@ -327,7 +327,7 @@ func TestHandshakeWithoutServer(t *testing.T) {
 	tr := &signalTransport{pipeTransport: st.transport.(*pipeTransport)}
 	st.conn.T = tr
 	var err error
-	wait(t, "refusal", run(func() { err = st.handshake() }))
+	wait(t, "refusal", run(func() { err = st.handshake(st.conn) }))
 	if err == nil || !strings.Contains(err.Error(), "has not been started yet") {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestHandshakeWithServer(t *testing.T) {
 		srv.expect("version", protocol.PROTOKOL_VAL)
 		srv.putWord(protocol.M_OK)
 	})
-	if err := st.handshake(); err != nil {
+	if err := st.handshake(st.conn); err != nil {
 		t.Error(err)
 	}
 	wait(t, "server", done)
@@ -374,7 +374,7 @@ func TestDisconnectUSB(t *testing.T) {
 	if st.conn != nil || st.transport != nil || st.busy() {
 		t.Error("still connected")
 	}
-	if st.menuConnect.Disabled || !st.menuDisconn.Disabled || st.btnConnect.Disabled() {
+	if st.menuConnect.Disabled || !st.menuDisconn.Disabled || !st.btnConnect.Visible() {
 		t.Error("the disconnected state is not shown")
 	}
 	if len(a.quit) != 0 {

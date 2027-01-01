@@ -46,10 +46,10 @@ type AppState struct {
 	menuStop    *fyne.MenuItem
 	menuCopy    *fyne.MenuItem
 	menuMove    *fyne.MenuItem
+	menuUpload  *fyne.MenuItem
+	menuDownld  *fyne.MenuItem
 
 	btnConnect  *widget.Button
-	btnUpload   *widget.Button
-	btnDownload *widget.Button
 	btnCopy     *widget.Button
 	btnMove     *widget.Button
 }
@@ -173,13 +173,15 @@ func (s *AppState) KeyboardSink() fyne.Focusable {
 }
 
 func MakeMenu(s *AppState) *fyne.MainMenu {
-	quitItem := fyne.NewMenuItem("Quit\tCtrl+Q", s.quit)
+	quitItem := fyne.NewMenuItem("Quit\tF10", s.quit)
 	quitItem.IsQuit = true // otherwise Fyne appends its own Quit item
 	s.menuConnect = fyne.NewMenuItem("Connect USB…", s.showConnectDialog)
 	s.menuDisconn = fyne.NewMenuItem("Disconnect USB", s.disconnectUSB)
 	s.menuStop = fyne.NewMenuItem("Stop PARCP server…", s.stopServer)
 	s.menuCopy = fyne.NewMenuItem("Copy to other panel\tF5", s.copyActiveToOther)
 	s.menuMove = fyne.NewMenuItem("Move to other panel\tF6", s.moveActiveToOther)
+	s.menuUpload = fyne.NewMenuItem("Upload a file…", s.uploadFiles)
+	s.menuDownld = fyne.NewMenuItem("Download to…", s.downloadSelected)
 	fileMenu := fyne.NewMenu("File",
 		fyne.NewMenuItem("Settings…", s.showSettingsDialog),
 		fyne.NewMenuItemSeparator(),
@@ -200,6 +202,9 @@ func MakeMenu(s *AppState) *fyne.MainMenu {
 		fyne.NewMenuItem("Make directory\tF7", s.mkdirInActive),
 		fyne.NewMenuItem("Delete\tF8", s.deleteSelected),
 		fyne.NewMenuItemSeparator(),
+		s.menuUpload,
+		s.menuDownld,
+		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Select All\tCtrl+A", func() { s.activePanel().SelectAll() }),
 		fyne.NewMenuItem("Invert Selection\t*", func() { s.activePanel().InvertSelection() }),
 	)
@@ -215,24 +220,32 @@ func (s *AppState) Content() fyne.CanvasObject {
 	split := container.NewHSplit(s.left, s.right)
 	split.SetOffset(0.5)
 
-	s.btnConnect = widget.NewButtonWithIcon("Connect", theme.ComputerIcon(), s.showConnectDialog)
-	s.btnUpload = widget.NewButtonWithIcon("Upload", theme.UploadIcon(), s.uploadFiles)
-	s.btnDownload = widget.NewButtonWithIcon("Download", theme.DownloadIcon(), s.downloadSelected)
-	s.btnCopy = widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), s.copyActiveToOther)
-	s.btnMove = widget.NewButtonWithIcon("Move", theme.ContentCutIcon(), s.moveActiveToOther)
-
-	btnBar := container.NewHBox(
-		s.btnConnect,
-		widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), s.refresh),
-		s.btnUpload,
-		s.btnDownload,
+	// Like in Norton Commander. A clicked button would keep the focus, so that
+	// the keys would stop working.
+	button := func(label string, icon fyne.Resource, action func()) *widget.Button {
+		return widget.NewButtonWithIcon(label, icon, func() {
+			if s.sink != nil {
+				s.w.Canvas().Focus(s.sink)
+			}
+			action()
+		})
+	}
+	s.btnCopy = button("F5 Copy", theme.ContentCopyIcon(), s.copyActiveToOther)
+	s.btnMove = button("F6 Move", theme.ContentCutIcon(), s.moveActiveToOther)
+	btnBar := container.NewGridWithRows(1,
+		button("F3 View", theme.VisibilityIcon(), s.viewFile),
+		button("F4 Edit", theme.DocumentCreateIcon(), s.editFile),
 		s.btnCopy,
 		s.btnMove,
-		widget.NewButtonWithIcon("MkDir", theme.FolderNewIcon(), s.mkdirInActive),
-		widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), s.deleteSelected),
-		widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), s.showSettingsDialog),
-		widget.NewButtonWithIcon("Quit", theme.CancelIcon(), s.quit),
+		button("F7 MkDir", theme.FolderNewIcon(), s.mkdirInActive),
+		button("F8 Delete", theme.DeleteIcon(), s.deleteSelected),
+		button("Settings", theme.SettingsIcon(), s.showSettingsDialog),
+		button("F10 Quit", theme.CancelIcon(), s.quit),
 	)
+
+	s.btnConnect = widget.NewButtonWithIcon("Connect", theme.ComputerIcon(), s.showConnectDialog)
+	s.btnConnect.Importance = widget.HighImportance
+	s.right.placeholder.Add(s.btnConnect)
 
 	s.updateButtonStates()
 
@@ -320,6 +333,8 @@ func (s *AppState) updateMenuStates() {
 	s.menuStop.Disabled = !on
 	s.menuCopy.Disabled = !on
 	s.menuMove.Disabled = !on
+	s.menuUpload.Disabled = !on
+	s.menuDownld.Disabled = !on
 	s.menu.Refresh()
 }
 
@@ -327,15 +342,11 @@ func (s *AppState) updateButtonStates() {
 	s.updateMenuStates()
 	on := s.conn != nil
 	if on {
-		s.btnConnect.Disable()
-		s.btnUpload.Enable()
-		s.btnDownload.Enable()
+		s.btnConnect.Hide()
 		s.btnCopy.Enable()
 		s.btnMove.Enable()
 	} else {
-		s.btnConnect.Enable()
-		s.btnUpload.Disable()
-		s.btnDownload.Disable()
+		s.btnConnect.Show()
 		s.btnCopy.Disable()
 		s.btnMove.Disable()
 	}
